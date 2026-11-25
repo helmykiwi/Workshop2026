@@ -266,7 +266,7 @@ function App() {
       );
       setProfile(nextProfile);
       setNeedsOnboarding(false);
-      ping("Your FoodLink business profile is ready.");
+      ping("Your SisaNiaga business profile is ready.");
     } catch {
       ping("Your profile could not be saved. Please try again.");
       throw Error("profile-save-failed");
@@ -278,7 +278,7 @@ function App() {
       {!authReady ? (
         <main className="auth-loading" role="status" aria-live="polite">
           <Brand />
-          <span>Preparing FoodLink…</span>
+          <span>Preparing SisaNiaga…</span>
         </main>
       ) : user && needsOnboarding ? (
         <Onboarding
@@ -368,14 +368,14 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
             Sign up
           </button>
         </div>
-        <span className="auth-kicker">FOODLINK NETWORK</span>
+        <span className="auth-kicker">SISANIAGA NETWORK</span>
         <h1 id="auth-title">
           {isSignup ? "Build your business profile." : "Welcome back."}
         </h1>
         <p>
           {isSignup
             ? "Choose Google or email, then tell the network what your business needs."
-            : "Use Google or your FoodLink email to open the command centre."}
+            : "Use Google or your SisaNiaga email to open the command centre."}
         </p>
         <div
           className="auth-methods"
@@ -463,7 +463,7 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
         <small>
           {isSignup
             ? "After sign-up, we will ask for your business details."
-            : "New to FoodLink? Choose Sign up above."}
+            : "New to SisaNiaga? Choose Sign up above."}
         </small>
       </section>
     </div>
@@ -557,7 +557,7 @@ function Onboarding({ user, profile, complete }) {
           <span>YOUR BUSINESS PROFILE</span>
           <h1>Tell the network what helps your business move.</h1>
           <p>
-            These details help FoodLink surface nearby supply and relevant group
+            These details help SisaNiaga surface nearby supply and relevant group
             buys. You can edit them later.
           </p>
         </div>
@@ -633,7 +633,7 @@ function Onboarding({ user, profile, complete }) {
           <div className="onboarding-wide">
             <fieldset className="supply-picker">
               <legend>What supplies are you looking for?</legend>
-              <p>Select all that apply so FoodLink can match you properly.</p>
+              <p>Select all that apply so SisaNiaga can match you properly.</p>
               <div className="supply-options">
                 {supplyChoices.map((supply) => {
                   const selected = selectedSupplies.includes(supply);
@@ -658,7 +658,7 @@ function Onboarding({ user, profile, complete }) {
           </div>
         )}
         <button className="button lime onboarding-submit" disabled={saving}>
-          {saving ? "Saving profile…" : "Enter FoodLink"} <ArrowRight />
+          {saving ? "Saving profile…" : "Enter SisaNiaga"} <ArrowRight />
         </button>
       </form>
     </main>
@@ -670,12 +670,12 @@ const Brand = ({ inverse = false, onClick, href = "#top" }) => (
     className={`brand ${inverse ? "inverse" : ""}`}
     href={href}
     onClick={onClick}
-    aria-label="FoodLink home"
+    aria-label="SisaNiaga home"
   >
     <span>
       <Route />
     </span>
-    <b>FOODLINK</b>
+    <b>SISANIAGA</b>
     <small>MY</small>
   </a>
 );
@@ -790,7 +790,7 @@ function Landing({ market, openAuth }) {
           <div>
             <h2>Every action moves through one shared operating loop.</h2>
             <p>
-              FoodLink keeps sourcing, surplus, buying groups and impact in the
+              SisaNiaga keeps sourcing, surplus, buying groups and impact in the
               same record—so the network becomes more useful with every
               transaction.
             </p>
@@ -2122,11 +2122,14 @@ function Reserve({ item, user, profile, ping, close }) {
         )
           throw Error("quantity");
         const remainingQuantity = liveAvailable - +quantity;
+        const orderRef = doc(collection(db, "orders"));
+        // Rules only allow a stock drop that names this new order.
         t.update(ref, {
           remainingQuantity,
           status: remainingQuantity ? "available" : "sold",
+          lastOrderId: orderRef.id,
         });
-        t.set(doc(collection(db, "orders")), {
+        t.set(orderRef, {
           listingId: item.id,
           itemName: live.name,
           buyerId: user.uid,

@@ -21,6 +21,7 @@ const listing = {
   name: 'Coffee grounds',
   category: 'By-product',
   quantity: 20,
+  remainingQuantity: 20,
   unit: 'kg',
   location: 'Bangsar',
   price: 40,
@@ -31,7 +32,7 @@ const listing = {
 
 beforeAll(async () => {
   environment = await initializeTestEnvironment({
-    projectId: 'workshop2026-foodlink',
+    projectId: 'demo-sisaniaga',
     firestore: {
       host: '127.0.0.1',
       port: 8080,
@@ -49,7 +50,7 @@ beforeEach(async () => {
 
 afterAll(async () => environment.cleanup());
 
-describe('FoodLink Firestore boundaries', () => {
+describe('SisaNiaga Firestore boundaries', () => {
   it('allows the owner to publish a correctly owned listing', async () => {
     const db = environment.authenticatedContext('seller-1').firestore();
     await assertSucceeds(setDoc(doc(db, 'listings', 'listing-2'), listing));
@@ -66,38 +67,64 @@ describe('FoodLink Firestore boundaries', () => {
   it('rejects a standalone reservation without its matching order', async () => {
     const db = environment.authenticatedContext('buyer-1').firestore();
     await assertFails(updateDoc(doc(db, 'listings', 'listing-1'), {
-      status: 'reserved',
-      reservedBy: 'buyer-1',
-      reservedAt: serverTimestamp(),
+      status: 'available',
+      remainingQuantity: 15,
+    }));
+    await assertFails(updateDoc(doc(db, 'listings', 'listing-1'), {
+      status: 'available',
+      remainingQuantity: 15,
+      lastOrderId: 'no-such-order',
+    }));
+  });
+
+  it('rejects a stock drop that reuses an existing order', async () => {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'orders', 'old-order'), {
+        listingId: 'listing-1',
+        buyerId: 'buyer-1',
+        sellerId: 'seller-1',
+        quantity: 5,
+        status: 'confirmed',
+      });
+    });
+    const db = environment.authenticatedContext('buyer-1').firestore();
+    await assertFails(updateDoc(doc(db, 'listings', 'listing-1'), {
+      status: 'available',
+      remainingQuantity: 15,
+      lastOrderId: 'old-order',
     }));
   });
 
   it('allows one atomic reservation with a listing-derived order', async () => {
     const db = environment.authenticatedContext('buyer-1').firestore();
+    // Mirrors Reserve() in src/main.jsx.
     await assertSucceeds(runTransaction(db, async (transaction) => {
       const listingRef = doc(db, 'listings', 'listing-1');
-      const snapshot = await transaction.get(listingRef);
-      const live = snapshot.data();
+      const live = (await transaction.get(listingRef)).data();
+      const quantity = 5;
 
       transaction.update(listingRef, {
-        status: 'reserved',
-        reservedBy: 'buyer-1',
-        reservedAt: serverTimestamp(),
+        status: 'available',
+        remainingQuantity: live.remainingQuantity - quantity,
+        lastOrderId: 'order-1',
       });
-      transaction.set(doc(db, 'orders', 'listing-1'), {
+      transaction.set(doc(db, 'orders', 'order-1'), {
         listingId: 'listing-1',
         itemName: live.name,
         buyerId: 'buyer-1',
         buyerName: 'Aina Bakery',
         sellerId: live.sellerId,
         sellerName: live.business,
-        total: live.price,
-        status: 'reserved',
+        quantity,
+        unit: live.unit,
+        unitPrice: live.price,
+        total: live.price * quantity,
+        status: 'confirmed',
         createdAt: serverTimestamp(),
       });
     }));
 
-    await assertSucceeds(getDoc(doc(db, 'orders', 'listing-1')));
+    await assertSucceeds(getDoc(doc(db, 'orders', 'order-1')));
   });
 
   it('rejects a forged order and immutable order changes', async () => {
