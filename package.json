@@ -1,5 +1,5 @@
 {
-  "name": "workshop2026",
+  "name": "sisaniaga",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -8,10 +8,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:rules": "firebase emulators:exec --project workshop2026-foodlink --only firestore \"vitest run tests/firestore.rules.test.js\"",
+    "test:rules": "firebase emulators:exec --project demo-sisaniaga --only firestore \"vitest run tests/firestore.rules.test.js\"",
     "verify": "npm run build && npm run test:rules",
     "dev:emu": "vite --mode emulator",
-    "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-foodlink",
+    "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-sisaniaga",
     "seed:emu": "node scripts/seed-emulator.mjs"
   },
   "dependencies": {

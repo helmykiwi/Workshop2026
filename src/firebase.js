@@ -17,12 +17,12 @@ const firebaseConfig = {
   messagingSenderId: "109473462352",
 };
 if (useEmulators) {
-  firebaseConfig.projectId = "demo-foodlink";
-  firebaseConfig.storageBucket = "demo-foodlink.appspot.com";
+  firebaseConfig.projectId = "demo-sisaniaga";
+  firebaseConfig.storageBucket = "demo-sisaniaga.appspot.com";
 }
 
 export const app = initializeApp(firebaseConfig);
-// This public site key only proves requests came from the FoodLink web app.
+// This public site key only proves requests came from the SisaNiaga web app.
 // Gemini credentials remain behind Firebase AI Logic's protected gateway.
 if (!useEmulators) {
   initializeAppCheck(app, {

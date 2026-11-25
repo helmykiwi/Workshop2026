@@ -12,11 +12,11 @@ Primary users are Malaysian SME owners and operators who need to source supplies
 
 ## Product Purpose
 
-FoodLink is a local circular-supply network. It helps businesses list usable surplus, discover nearby supply, combine demand into group buys, reserve items, and track estimated cost and logistics savings.
+SisaNiaga is a local circular-supply network. It helps businesses list usable surplus, discover nearby supply, combine demand into group buys, reserve items, and track estimated cost and logistics savings.
 
 ## Positioning
 
-FoodLink connects procurement and surplus exchange in one workflow: nearby stock, buyer intent, group demand, supplier reliability, and delivery consolidation are presented as one operating system rather than separate classifieds and spreadsheet processes.
+SisaNiaga connects procurement and surplus exchange in one workflow: nearby stock, buyer intent, group demand, supplier reliability, and delivery consolidation are presented as one operating system rather than separate classifieds and spreadsheet processes.
 
 ## Operating Context
 
@@ -33,7 +33,7 @@ Users work from phones and desktop browsers while checking stock, planning purch
 
 ## Brand Commitments
 
-The product name is FoodLink. Its voice is direct, practical, locally grounded, and optimistic about lower waste and better margins. Malaysian Ringgit, Klang Valley locations, local SME language, and the Waste2Wealth/circular-economy proposition are durable product cues.
+The product name is SisaNiaga. Its voice is direct, practical, locally grounded, and optimistic about lower waste and better margins. Malaysian Ringgit, Klang Valley locations, local SME language, and the Waste2Wealth/circular-economy proposition are durable product cues.
 
 ## Evidence on Hand
 
