@@ -1,0 +1,21 @@
+{
+  "_note": "Local Firebase emulator accounts only (project demo-foodlink). They do not exist in production.",
+  "seller": {
+    "email": "seller@foodlink.test",
+    "password": "emu-seller-4821",
+    "name": "Siti Seller",
+    "businessName": "Kebun Hijau",
+    "region": "Selangor",
+    "category": "Agriculture"
+  },
+  "tester": {
+    "email": "tester@foodlink.test",
+    "password": "emu-tester-7395",
+    "name": "Test Buyer"
+  },
+  "signupTest": {
+    "_note": "Not seeded: created through the app's Sign up form during manual testing.",
+    "email": "newbiz@foodlink.test",
+    "password": "emu-signup-5160"
+  }
+}
