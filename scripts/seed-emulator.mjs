@@ -1,9 +1,9 @@
-// Seeds the local Firebase emulators (project demo-foodlink) with test
+// Seeds the local Firebase emulators (project demo-sisaniaga) with test
 // accounts, listings and a group buy. Run `npm run emulators` first.
 // Refuses to run against anything but 127.0.0.1.
 import { readFileSync } from "node:fs";
 
-const PROJECT = "demo-foodlink";
+const PROJECT = "demo-sisaniaga";
 const AUTH = "http://127.0.0.1:9099";
 const FS = "http://127.0.0.1:8080";
 const users = JSON.parse(

@@ -1,6 +1,6 @@
-# Workshop2026 — FoodLink
+# SisaNiaga
 
-Waste2Wealth AI marketplace for Malaysian SMEs. Businesses list surplus stock, by-products, near-expiry goods, or industrial waste; FoodLink ranks nearby matches and tracks circular-economy impact.
+Waste2Wealth AI marketplace for Malaysian SMEs. Businesses list surplus stock, by-products, near-expiry goods, or industrial waste; SisaNiaga ranks nearby matches and tracks circular-economy impact.
 
 Live demo: https://workshop2026-foodlink.web.app/
 
