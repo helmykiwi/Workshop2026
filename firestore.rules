@@ -16,7 +16,13 @@ service cloud.firestore {
         && request.resource.data.status == (request.resource.data.remainingQuantity == 0 ? 'sold' : 'available')
         && request.resource.data.sellerId == resource.data.sellerId
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['status', 'remainingQuantity']);
+          .hasOnly(['status', 'remainingQuantity', 'lastOrderId'])
+        // Stock may only drop together with a brand-new order for exactly that amount.
+        && request.resource.data.lastOrderId is string
+        && !exists(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId))
+        && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)).data.listingId == listingId
+        && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)).data.quantity
+          == resource.data.remainingQuantity - request.resource.data.remainingQuantity;
       allow delete: if request.auth != null && resource.data.sellerId == request.auth.uid;
     }
     match /users/{userId} {
