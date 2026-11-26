@@ -1,14 +1,6 @@
 import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
 import { app } from "./firebase";
 
-const categories = [
-  "Food surplus",
-  "Raw material",
-  "By-product",
-  "Industrial waste",
-  "Packaging",
-];
-
 const ai = getAI(app, { backend: new GoogleAIBackend() });
 const model = getGenerativeModel(ai, { model: "gemini-3.8-flash" });
 
@@ -39,20 +31,21 @@ async function ask(prompt, image) {
   return jsonFrom(result.response.text());
 }
 
-export async function analyseListingImage(file) {
+// categories: the active category names from Firestore (see useCats in main.jsx).
+export async function analyseListingImage(file, categories) {
   const result = await ask(
     `You are SisaNiaga's visual listing helper for Malaysian business surplus. Inspect the image only. Return JSON exactly with keys title, category, description and caution. category must be one of: ${categories.join(", ")}. title must be short, factual, and not invent brands or quantities. description: one clear sentence. caution: one short statement saying visual review only; never claim food safety, freshness, legality, or price.`,
     file,
   );
   return {
     title: String(result.title || "").slice(0, 70),
-    category: categories.includes(result.category) ? result.category : "Food surplus",
+    category: categories.includes(result.category) ? result.category : categories[0],
     description: String(result.description || "Visual match found. Please review the details.").slice(0, 180),
     caution: String(result.caution || "Please verify the item before publishing.").slice(0, 160),
   };
 }
 
-export async function analyseSearchImage(file) {
+export async function analyseSearchImage(file, categories) {
   const result = await ask(
     `You are helping a Malaysian SME search SisaNiaga listings using an image. Inspect the image only. Return JSON exactly with keys query, category, summary. query must contain 2 to 6 generic supply keywords, no brands. category must be one of: All, ${categories.join(", ")}. summary must be a short practical search explanation. Do not make safety, price, or availability claims.`,
     file,
