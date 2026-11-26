@@ -12,20 +12,20 @@ Primary users are Malaysian SME owners and operators who need to source supplies
 
 ## Product Purpose
 
-SisaNiaga is a local circular-supply network. It helps businesses list usable surplus, discover nearby supply, combine demand into group buys, reserve items, and track estimated cost and logistics savings.
+SisaNiaga is a local circular-supply network. It helps businesses list usable surplus, discover nearby supply, reserve items, and track estimated cost savings.
 
 ## Positioning
 
-SisaNiaga connects procurement and surplus exchange in one workflow: nearby stock, buyer intent, group demand, supplier reliability, and delivery consolidation are presented as one operating system rather than separate classifieds and spreadsheet processes.
+SisaNiaga connects procurement and surplus exchange in one workflow: nearby stock, buyer intent and supplier reliability are presented as one operating system rather than separate classifieds and spreadsheet processes.
 
 ## Operating Context
 
-Users work from phones and desktop browsers while checking stock, planning purchases, comparing nearby suppliers, creating listings, joining group buys, and reviewing account-linked transactions. Firebase Authentication supplies identity and Firestore stores profiles, listings, orders, and group buys.
+Users work from phones and desktop browsers while checking stock, planning purchases, comparing nearby suppliers, creating listings, and reviewing account-linked transactions. Firebase Authentication supplies identity and Firestore stores profiles, listings and orders.
 
 ## Capabilities and Constraints
 
 - Public visitors can browse marketplace listings and product explanations.
-- Signed-in users can create listings, reserve live inventory, create group buys, customize a business profile, and review account activity.
+- Signed-in users can create listings, reserve live inventory, customize a business profile, and review account activity.
 - The application is a React/Vite single-page app deployed with Firebase Hosting and Firestore.
 - Google sign-in is the current authentication method.
 - Figures currently embedded as demo or estimated data must be presented honestly and must not be framed as externally verified claims.
