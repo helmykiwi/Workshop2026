@@ -6,6 +6,7 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  deleteDoc,
   doc,
   getDoc,
   runTransaction,
@@ -152,5 +153,56 @@ describe('SisaNiaga Firestore boundaries', () => {
     await assertFails(updateDoc(doc(buyerDb, 'orders', 'sealed-order'), {
       sellerId: 'buyer-1',
     }));
+  });
+});
+
+describe('SisaNiaga roles and admin', () => {
+  const seedUsers = () => environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', 'admin-1'), { name: 'Admin', role: 'admin', status: 'active' });
+    await setDoc(doc(db, 'users', 'user-1'), { name: 'User', role: 'user', status: 'active' });
+    await setDoc(doc(db, 'users', 'gone-1'), { name: 'Gone', role: 'user', status: 'deactivated' });
+  });
+  beforeEach(seedUsers);
+
+  it('lets a new user create a plain profile but not an admin one', async () => {
+    const db = environment.authenticatedContext('new-1').firestore();
+    await assertFails(setDoc(doc(db, 'users', 'new-1'), { name: 'New', role: 'admin' }));
+    await assertSucceeds(setDoc(doc(db, 'users', 'new-1'), { name: 'New' }));
+  });
+
+  it('stops users promoting themselves or changing their own status', async () => {
+    const db = environment.authenticatedContext('user-1').firestore();
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { role: 'admin' }));
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { status: 'deactivated' }));
+    await assertSucceeds(updateDoc(doc(db, 'users', 'user-1'), { name: 'Renamed' }));
+    await assertFails(getDoc(doc(db, 'users', 'admin-1')));
+  });
+
+  it('lets an admin change another user role and status, but nothing else', async () => {
+    const db = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(getDoc(doc(db, 'users', 'user-1')));
+    await assertSucceeds(updateDoc(doc(db, 'users', 'user-1'), { role: 'admin' }));
+    await assertSucceeds(updateDoc(doc(db, 'users', 'gone-1'), { status: 'active' }));
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { name: 'Hacked' }));
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { role: 'owner' }));
+    await assertFails(updateDoc(doc(db, 'users', 'admin-1'), { role: 'user' }));
+  });
+
+  it('blocks a deactivated user from listing and lets an admin remove any listing', async () => {
+    const gone = environment.authenticatedContext('gone-1').firestore();
+    await assertFails(setDoc(doc(gone, 'listings', 'listing-9'), { ...listing, sellerId: 'gone-1' }));
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(deleteDoc(doc(admin, 'listings', 'listing-1')));
+  });
+
+  it('lets only admins write categories', async () => {
+    const category = { name: 'Packaging', active: true, priceModel: true };
+    const user = environment.authenticatedContext('user-1').firestore();
+    await assertFails(setDoc(doc(user, 'categories', 'packaging'), category));
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(setDoc(doc(admin, 'categories', 'packaging'), category));
+    await assertFails(setDoc(doc(admin, 'categories', 'bad'), { name: '', active: true, priceModel: false }));
+    await assertSucceeds(getDoc(doc(environment.unauthenticatedContext().firestore(), 'categories', 'packaging')));
   });
 });

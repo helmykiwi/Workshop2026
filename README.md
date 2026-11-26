@@ -30,5 +30,6 @@ Rules tests: `npm run test:rules`.
 - Project: `sisaniaga`
 - Firestore stores profiles, listings and orders; Storage holds listing and profile photos (needs the Blaze plan).
 - Hosting serves the production Vite build.
+- Roles: every account is a `user` (can buy and sell); `admin` accounts get the Admin page (users, listings, categories). Make the first admin by hand: Firebase console > Firestore > `users/<your uid>` > add field `role` = `admin`. After that, admins promote others from the Admin page.
 
 Deploy with `npm run build && npx firebase deploy`. Without Blaze (no Storage bucket), use `npx firebase deploy --only hosting,firestore`.

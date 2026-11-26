@@ -55,6 +55,14 @@ await call(`${FS}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`
 const s = users.seller;
 const sellerId = await signUp(s);
 const testerId = await signUp(users.tester); // left un-onboarded on purpose
+const a = users.admin;
+const adminId = await signUp(a);
+// Categories are left empty on purpose: the admin saves them from Admin > Categories.
+await put(`users/${adminId}`, {
+  name: a.name, businessName: a.businessName, region: a.region, category: a.category,
+  phone: "", lookingFor: "", email: a.email, photoURL: "", onboarded: true,
+  role: "admin", status: "active", createdAt: new Date(), updatedAt: new Date(),
+});
 
 await put(`users/${sellerId}`, {
   name: s.name,
@@ -66,6 +74,8 @@ await put(`users/${sellerId}`, {
   email: s.email,
   photoURL: "",
   onboarded: true,
+  role: "user",
+  status: "active",
   createdAt: new Date(),
   updatedAt: new Date(),
 });
@@ -86,4 +96,4 @@ for (const [i, [name, category, quantity, unit, location, price]] of listings.en
   });
 }
 
-console.log(`Seeded: 2 users (seller ${sellerId}, tester ${testerId}), ${listings.length} listings.`);
+console.log(`Seeded: 3 users (admin ${adminId}, seller ${sellerId}, tester ${testerId}), ${listings.length} listings.`);

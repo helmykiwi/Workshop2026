@@ -1,5 +1,13 @@
 {
   "_note": "Local Firebase emulator accounts only (project demo-sisaniaga). They do not exist in production.",
+  "admin": {
+    "email": "admin@sisaniaga.test",
+    "password": "emu-admin-6274",
+    "name": "Aida Admin",
+    "businessName": "SisaNiaga Admin",
+    "region": "W.P. Kuala Lumpur",
+    "category": "Administration"
+  },
   "seller": {
     "email": "seller@sisaniaga.test",
     "password": "emu-seller-4821",
