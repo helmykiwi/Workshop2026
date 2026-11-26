@@ -1,8 +1,8 @@
 # SisaNiaga
 
-Waste2Wealth AI marketplace for Malaysian SMEs. Businesses list surplus stock, by-products, near-expiry goods, or industrial waste; SisaNiaga ranks nearby matches and tracks circular-economy impact.
+B2B surplus marketplace for Malaysian SMEs (Workshop 2, group K12). Businesses list surplus stock, by-products or industrial waste, and other businesses reserve what they need.
 
-Live demo: https://workshop2026-foodlink.web.app/
+Live site: https://sisaniaga.web.app/ (after the first deploy)
 
 ## Run locally
 
@@ -11,10 +11,24 @@ npm install
 npm run dev
 ```
 
+`npm run dev` talks to the real `sisaniaga` Firebase project.
+
+### Local Firebase emulators (recommended for testing)
+
+Needs Java 21+. Run each in its own terminal:
+
+```bash
+npm run emulators   # Auth, Firestore, Storage on 127.0.0.1 (UI: http://127.0.0.1:4000)
+npm run seed:emu    # test accounts, listings; logins in scripts/emulator-users.json
+npm run dev:emu     # app against the emulators (project demo-sisaniaga)
+```
+
+Rules tests: `npm run test:rules`.
+
 ## Firebase
 
-- Project: `workshop2026-foodlink` (display name: `Workshop2026`)
-- Firestore stores user-created surplus listings.
+- Project: `sisaniaga`
+- Firestore stores profiles, listings and orders; Storage holds listing and profile photos (needs the Blaze plan).
 - Hosting serves the production Vite build.
 
-Deploy with `npm run build && firebase deploy`.
+Deploy with `npm run build && npx firebase deploy`. Without Blaze (no Storage bucket), use `npx firebase deploy --only hosting,firestore`.
