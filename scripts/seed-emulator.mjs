@@ -1,5 +1,5 @@
 // Seeds the local Firebase emulators (project demo-sisaniaga) with test
-// accounts, listings and a group buy. Run `npm run emulators` first.
+// accounts, listings. Run `npm run emulators` first.
 // Refuses to run against anything but 127.0.0.1.
 import { readFileSync } from "node:fs";
 
@@ -86,11 +86,4 @@ for (const [i, [name, category, quantity, unit, location, price]] of listings.en
   });
 }
 
-await put("groupBuys/seed-oil", {
-  item: "Cooking oil", quantity: 50, unit: "kg",
-  deadline: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10),
-  ownerId: sellerId, ownerName: s.name, region: s.region,
-  status: "open", memberIds: [sellerId], createdAt: now,
-});
-
-console.log(`Seeded: 2 users (seller ${sellerId}, tester ${testerId}), ${listings.length} listings, 1 group buy.`);
+console.log(`Seeded: 2 users (seller ${sellerId}, tester ${testerId}), ${listings.length} listings.`);

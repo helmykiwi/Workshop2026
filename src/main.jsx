@@ -57,7 +57,6 @@ import {
   TrendingDown,
   Truck,
   UserRound,
-  UsersRound,
   X,
 } from "lucide-react";
 import { auth, db, storage } from "./firebase";
@@ -106,7 +105,6 @@ const nav = [
   ["Dashboard", "home", Gauge],
   ["Browse", "market", Store],
   ["Sales", "my-listings", CircleDollarSign],
-  ["Group buys", "group", UsersRound],
   ["Transactions", "savings", CircleDollarSign],
 ];
 const money = (v) => {
@@ -557,8 +555,8 @@ function Onboarding({ user, profile, complete }) {
           <span>YOUR BUSINESS PROFILE</span>
           <h1>Tell the network what helps your business move.</h1>
           <p>
-            These details help SisaNiaga surface nearby supply and relevant group
-            buys. You can edit them later.
+            These details help SisaNiaga surface nearby supply. You can edit
+            them later.
           </p>
         </div>
         <section className="onboarding-photo">
@@ -731,20 +729,13 @@ function Landing({ market, openAuth }) {
                 <dt>Local first</dt>
                 <dd>Choose your area</dd>
               </div>
-              <div>
-                <dt>Shared route</dt>
-                <dd>Join a group buy</dd>
-              </div>
             </dl>
           </div>
-          <DispatchBoard />
         </section>
         <section className="ticker">
           {[
             "LIST SURPLUS",
             "MATCH NEARBY DEMAND",
-            "POOL PURCHASES",
-            "CONSOLIDATE DELIVERY",
             "TRACK IMPACT",
           ].map((x) => (
             <span key={x}>{x}</span>
@@ -790,7 +781,7 @@ function Landing({ market, openAuth }) {
           <div>
             <h2>Every action moves through one shared operating loop.</h2>
             <p>
-              SisaNiaga keeps sourcing, surplus, buying groups and impact in the
+              SisaNiaga keeps sourcing, surplus, orders and impact in the
               same record—so the network becomes more useful with every
               transaction.
             </p>
@@ -807,10 +798,6 @@ function Landing({ market, openAuth }) {
               [
                 "Rank the useful matches",
                 "Compare proximity, price, available stock and supplier reliability.",
-              ],
-              [
-                "Combine the route",
-                "Pool similar demand and consolidate delivery into a practical run.",
               ],
               [
                 "Keep the impact ledger",
@@ -840,7 +827,7 @@ function Landing({ market, openAuth }) {
             </h2>
             <p>
               No separate sustainability workflow. The impact follows the
-              transaction: supply reused, demand combined and routes avoided.
+              transaction: supply reused instead of thrown away.
             </p>
           </div>
         </section>
@@ -856,68 +843,9 @@ function Landing({ market, openAuth }) {
   );
 }
 
-function DispatchBoard() {
-  return (
-    <div className="dispatch">
-      <header>
-        <span>DISPATCH / KB-104</span>
-        <b>GROUP BUY ACTIVE</b>
-      </header>
-      <div className="dispatch-route">
-        <div className="supplier">
-          <Store />
-          <span>
-            <b>Maju Supply Co.</b>
-            <small>95 kg confirmed</small>
-          </span>
-        </div>
-        <div className="route-line">
-          <i>
-            <Truck />
-          </i>
-        </div>
-        <div className="stops">
-          {[
-            ["Bangsar", "30 kg"],
-            ["Petaling Jaya", "40 kg"],
-            ["TTDI", "25 kg"],
-          ].map((x, i) => (
-            <div key={x[0]}>
-              <em>0{i + 1}</em>
-              <span>
-                <b>{x[0]}</b>
-                <small>{x[1]}</small>
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="dispatch-summary">
-        <div>
-          <span>Combined order</span>
-          <b>RM 468</b>
-        </div>
-        <div>
-          <span>Estimated saving</span>
-          <b>RM 152</b>
-        </div>
-        <div>
-          <span>Delivery plan</span>
-          <b>1 route</b>
-        </div>
-      </div>
-      <p>
-        Illustrative scenario based on the product workflow—not a verified live
-        transaction.
-      </p>
-    </div>
-  );
-}
-
 function Workspace({ user, profile, setProfile, market, ping }) {
   const [view, setView] = useState("home"),
     [menu, setMenu] = useState(false),
-    [notice, setNotice] = useState(false),
     [panel, setPanel] = useState(),
     [picked, setPicked] = useState();
   const go = (v) => {
@@ -1002,7 +930,6 @@ function Workspace({ user, profile, setProfile, market, ping }) {
             }}
           />
         )}
-        {view === "group" && <GroupBuys {...{ user, profile, ping }} />}
         {view === "savings" && <Ledger user={user} />}
         {view === "sell" && <Sell {...{ user, profile, ping, go }} />}
         {view === "my-listings" && <MyListings {...{ user, ping, go }} />}
@@ -1027,9 +954,9 @@ function Workspace({ user, profile, setProfile, market, ping }) {
           <Plus />
           <span>List</span>
         </button>
-        <button aria-current={view === "group" ? "page" : undefined} className={view === "group" ? "active" : ""} onClick={() => go("group")}>
-          <UsersRound />
-          <span>Groups</span>
+        <button aria-current={view === "my-listings" ? "page" : undefined} className={view === "my-listings" ? "active" : ""} onClick={() => go("my-listings")}>
+          <CircleDollarSign />
+          <span>Sales</span>
         </button>
         <button aria-current={view === "profile" ? "page" : undefined} className={view === "profile" ? "active" : ""} onClick={() => go("profile")}>
           <UserRound />
@@ -1095,11 +1022,6 @@ function Command({ profile, items, go, setPicked, user }) {
         <button onClick={() => go("sell")}>
           <Plus />
           <span><b>List surplus</b><small>Publish stock that your business wants to sell or share.</small></span>
-          <ArrowRight />
-        </button>
-        <button onClick={() => go("group")}>
-          <UsersRound />
-          <span><b>View group buys</b><small>Join other businesses to combine an order.</small></span>
           <ArrowRight />
         </button>
       </section>
@@ -1239,160 +1161,6 @@ function Exchange({ user, items, loading, setPicked }) {
           text="Clear the category or try a broader search."
         />
       )}
-    </main>
-  );
-}
-
-function GroupBuys({ user, profile, ping }) {
-  const [groups, setGroups] = useState([]),
-    [open, setOpen] = useState(false),
-    [f, setF] = useState({
-      item: "Cooking oil",
-      quantity: 20,
-      unit: "kg",
-      deadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10),
-    });
-  useEffect(
-    () =>
-      onSnapshot(
-        query(collection(db, "groupBuys")),
-        (s) => setGroups(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-        () => {},
-      ),
-    [],
-  );
-  async function create(e) {
-    e.preventDefault();
-    try {
-      await addDoc(collection(db, "groupBuys"), {
-        ...f,
-        quantity: +f.quantity,
-        ownerId: user.uid,
-        ownerName: profile.name,
-        region: profile.region,
-        status: "open",
-        memberIds: [user.uid],
-        createdAt: serverTimestamp(),
-      });
-      ping("Group buy published to nearby members.");
-      setOpen(false);
-    } catch {
-      ping("The group buy could not be published.");
-    }
-  }
-  async function join(group) {
-    if (group.ownerId === user.uid || group.memberIds?.includes(user.uid))
-      return;
-    try {
-      await updateDoc(doc(db, "groupBuys", group.id), {
-        memberIds: [...(group.memberIds || []), user.uid],
-      });
-      ping(`You joined the ${group.item} group buy.`);
-    } catch {
-      ping("This group buy could not be joined. Please try again.");
-    }
-  }
-  return (
-    <main className="workspace-page">
-      <PageHead
-        title="Group buys"
-        text="Combine nearby demand into one stronger order and a simpler delivery route."
-        action={
-          <button className="button ink" onClick={() => setOpen(!open)}>
-            <Plus /> Start group buy
-          </button>
-        }
-      />
-      {open && (
-        <form className="inline-form" onSubmit={create}>
-          <PanelHead
-            title="New demand signal"
-            text="Tell nearby businesses what you need and when."
-          />
-          <div className="form-grid">
-            <Field label="Item needed">
-              <input
-                value={f.item}
-                onChange={(e) => setF({ ...f, item: e.target.value })}
-              />
-            </Field>
-            <Field label="Quantity">
-              <input
-                type="number"
-                min="1"
-                value={f.quantity}
-                onChange={(e) => setF({ ...f, quantity: e.target.value })}
-              />
-            </Field>
-            <Field label="Unit">
-              <select
-                value={f.unit}
-                onChange={(e) => setF({ ...f, unit: e.target.value })}
-              >
-                <option>kg</option>
-                <option>L</option>
-                <option>packs</option>
-              </select>
-            </Field>
-            <Field label="Need by">
-              <input
-                type="date"
-                value={f.deadline}
-                onChange={(e) => setF({ ...f, deadline: e.target.value })}
-              />
-            </Field>
-          </div>
-          <button className="button lime">
-            Publish demand signal <ArrowRight />
-          </button>
-        </form>
-      )}
-      <section className="owned-groups">
-        <PanelHead
-          title="Live community signals"
-          text="Group buys stored in this project"
-          side={`${groups.length} TOTAL`}
-        />
-        {groups.length ? (
-          <div className="data-table">
-            {groups.map((g) => (
-              <div className="data-row" key={g.id}>
-                <span>
-                  <b>{g.item}</b>
-                  <small>{g.region}</small>
-                </span>
-                <span>
-                  {g.quantity} {g.unit}
-                </span>
-                <span>{g.memberIds?.length || 1} members</span>
-                <span className="chip soft">{g.status || "open"}</span>
-                <span>{g.deadline}</span>
-                <button
-                  className="button ghost small"
-                  disabled={
-                    g.ownerId === user.uid || g.memberIds?.includes(user.uid)
-                  }
-                  onClick={() => join(g)}
-                >
-                  {g.ownerId === user.uid
-                    ? "Your group"
-                    : g.memberIds?.includes(user.uid)
-                      ? "Joined"
-                      : "Join group"}
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Empty
-            icon={UsersRound}
-            title="No live group buys yet"
-            text="Start the first demand signal."
-          />
-        )}
-      </section>
     </main>
   );
 }
@@ -2351,37 +2119,6 @@ function Drawer({ title, sub, close, children }) {
         </header>
         {children}
       </aside>
-    </div>
-  );
-}
-function Notifications({ region, close }) {
-  return (
-    <div
-      className="notifications"
-      role="region"
-      aria-label="Illustrative network signals"
-    >
-      <header>
-        <h2>Network signals</h2>
-        <button
-          aria-label="Close network signals"
-          className="icon-btn"
-          onClick={close}
-        >
-          <X />
-        </button>
-      </header>
-      {[
-        ["NEW NEARBY", `80 kg tomatoes near ${region}`],
-        ["GROUP BUY", "Cooking oil pool reached minimum"],
-        ["DEMAND PLAN", "Fresh produce restock window"],
-      ].map((x) => (
-        <div key={x[0]}>
-          <span>{x[0]}</span>
-          <b>{x[1]}</b>
-          <small>Illustrative signal</small>
-        </div>
-      ))}
     </div>
   );
 }
