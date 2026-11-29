@@ -9,6 +9,7 @@ const FS = "http://127.0.0.1:8080";
 const users = JSON.parse(
   readFileSync(new URL("./emulator-users.json", import.meta.url), "utf8"),
 );
+const prices = JSON.parse(readFileSync(new URL("./price-records.json", import.meta.url), "utf8"));
 
 async function call(url, init = {}) {
   const res = await fetch(url, {
@@ -82,18 +83,24 @@ await put(`users/${sellerId}`, {
 
 const now = new Date();
 const listings = [
-  ["Grade B tomatoes", "Food surplus", 60, "kg", "Selangor", 2.8],
-  ["Fresh bread surplus", "Food surplus", 23, "packs", "Selangor", 3.5],
-  ["Arabica coffee grounds", "By-product", 40, "kg", "W.P. Kuala Lumpur", 0],
-  ["Clean kraft cartons", "Packaging", 180, "units", "Pulau Pinang", 0.45],
-  ["Used cooking oil drums", "Industrial waste", 12, "drums", "Johor", 15],
+  ["Grade B tomatoes", "Food surplus", 60, "kg", "Selangor", 2.8, "damaged"],
+  ["Fresh bread surplus", "Food surplus", 23, "packs", "Selangor", 3.5, "new"],
+  ["Arabica coffee grounds", "By-product", 40, "kg", "W.P. Kuala Lumpur", 0, "used"],
+  ["Clean kraft cartons", "Packaging", 180, "units", "Pulau Pinang", 0.45, "used"],
+  ["Used cooking oil drums", "Industrial waste", 12, "drums", "Johor", 15, "used"],
 ];
-for (const [i, [name, category, quantity, unit, location, price]] of listings.entries()) {
+for (const [i, [name, category, quantity, unit, location, price, condition]] of listings.entries()) {
   await put(`listings/seed-${i + 1}`, {
-    name, category, quantity, remainingQuantity: quantity, unit, location, place: location, price,
+    name, category, condition, quantity, remainingQuantity: quantity, unit, location, place: location, price,
     sellerId, seller: s.businessName, business: s.businessName,
     imageURL: "", status: "available", createdAt: now,
   });
 }
 
-console.log(`Seeded: 3 users (admin ${adminId}, seller ${sellerId}, tester ${testerId}), ${listings.length} listings.`);
+for (const [i, [category, unit, condition, quantity, pricePerUnit]] of prices.records.entries()) {
+  await put(`priceRecords/seed-price-${i + 1}`, {
+    category, unit, condition, quantity, pricePerUnit, source: prices.source, createdAt: now,
+  });
+}
+
+console.log(`${prices.records.length} price records. Seeded: 3 users (admin ${adminId}, seller ${sellerId}, tester ${testerId}), ${listings.length} listings.`);

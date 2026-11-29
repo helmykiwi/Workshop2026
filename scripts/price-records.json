@@ -1,0 +1,30 @@
+{
+  "_note": "ILLUSTRATIVE sample price records so the price model has data to fit (proposal: at least 20). Replace them with real prices collected from public listings and supplier quotes, entered in Admin > Price data. Columns: category, unit, condition, quantity, pricePerUnit (RM).",
+  "source": "Illustrative sample - replace with real prices",
+  "records": [
+    ["Packaging", "units", "new", 50, 1.2],
+    ["Packaging", "units", "new", 200, 0.95],
+    ["Packaging", "units", "new", 1000, 0.7],
+    ["Packaging", "units", "used", 100, 0.6],
+    ["Packaging", "units", "used", 300, 0.5],
+    ["Packaging", "units", "used", 800, 0.4],
+    ["Packaging", "units", "damaged", 100, 0.3],
+    ["Packaging", "units", "damaged", 500, 0.2],
+    ["Raw material", "kg", "new", 50, 3.8],
+    ["Raw material", "kg", "new", 200, 3.4],
+    ["Raw material", "kg", "new", 1000, 3.1],
+    ["Raw material", "kg", "used", 100, 2.3],
+    ["Raw material", "kg", "used", 400, 2.0],
+    ["Raw material", "kg", "used", 1500, 1.7],
+    ["Raw material", "kg", "damaged", 80, 1.4],
+    ["Raw material", "kg", "damaged", 600, 1.1],
+    ["Industrial waste", "kg", "new", 100, 4.8],
+    ["Industrial waste", "kg", "new", 500, 4.5],
+    ["Industrial waste", "kg", "used", 50, 4.2],
+    ["Industrial waste", "kg", "used", 200, 3.9],
+    ["Industrial waste", "kg", "used", 1000, 3.5],
+    ["Industrial waste", "kg", "damaged", 100, 3.0],
+    ["Industrial waste", "kg", "damaged", 500, 2.7],
+    ["Industrial waste", "kg", "damaged", 2000, 2.4]
+  ]
+}

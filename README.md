@@ -23,7 +23,18 @@ npm run seed:emu    # test accounts, listings; logins in scripts/emulator-users.
 npm run dev:emu     # app against the emulators (project demo-sisaniaga)
 ```
 
-Rules tests: `npm run test:rules`.
+Rules tests: `npm run test:rules`. Price model tests: `npx vitest run src`.
+
+## Price suggestion
+
+- Admins enter price records in Admin > Price data (category, unit, condition, quantity, price per unit, source).
+- `src/pricing.js` fits one least-squares model per category + unit (condition + ln(quantity)) and reports its leave-one-out MAE. The Sell form shows *prediction ± MAE* for categories marked "Price model"; sellers can always set their own price.
+- `notebooks/price_model.ipynb` refits the same model with scikit-learn in Colab from the CSV export (Admin > Price data > Export CSV).
+- `scripts/price-records.json` holds 24 illustrative records for testing; replace them with real prices.
+
+## Sample data on the live project
+
+`node scripts/seed-live.mjs` (dry run), `--write`, `--delete`, `--make-admin <email>`. Needs a service account key in `GOOGLE_APPLICATION_CREDENTIALS`; see the comment at the top of the script.
 
 ## Firebase
 

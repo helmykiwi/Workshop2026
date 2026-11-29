@@ -4,3 +4,7 @@ dist
 firebase-debug.log
 *.local
 *-debug.log
+
+# Firebase service account keys: full admin access, never commit
+*service-account*.json
+serviceAccountKey*.json

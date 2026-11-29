@@ -206,3 +206,41 @@ describe('SisaNiaga roles and admin', () => {
     await assertSucceeds(getDoc(doc(environment.unauthenticatedContext().firestore(), 'categories', 'packaging')));
   });
 });
+
+describe('SisaNiaga listing edit and price records', () => {
+  beforeEach(() => environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', 'admin-1'), { name: 'Admin', role: 'admin', status: 'active' });
+    // 20 listed, 5 already sold.
+    await setDoc(doc(db, 'listings', 'listing-1'), { ...listing, remainingQuantity: 15 });
+  }));
+
+  it('lets the owner edit details while keeping the sold amount', async () => {
+    const db = environment.authenticatedContext('seller-1').firestore();
+    await assertSucceeds(updateDoc(doc(db, 'listings', 'listing-1'), {
+      name: 'Coffee grounds (dried)', condition: 'used', price: 30, quantity: 30, remainingQuantity: 25,
+    }));
+  });
+
+  it('rejects edits that change the sold amount, bad values or come from others', async () => {
+    const owner = environment.authenticatedContext('seller-1').firestore();
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { quantity: 30, remainingQuantity: 30 }));
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { quantity: 5, remainingQuantity: 0 }));
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { condition: 'broken' }));
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { sellerId: 'seller-2' }));
+    const other = environment.authenticatedContext('buyer-1').firestore();
+    await assertFails(updateDoc(doc(other, 'listings', 'listing-1'), { price: 1 }));
+  });
+
+  it('lets only admins write valid price records, and signed-in users read them', async () => {
+    const record = { category: 'Packaging', unit: 'units', condition: 'used', quantity: 100, pricePerUnit: 0.4, source: 'Supplier quote' };
+    const user = environment.authenticatedContext('buyer-1').firestore();
+    await assertFails(setDoc(doc(user, 'priceRecords', 'r1'), record));
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(setDoc(doc(admin, 'priceRecords', 'r1'), record));
+    await assertFails(setDoc(doc(admin, 'priceRecords', 'r2'), { ...record, condition: 'broken' }));
+    await assertFails(setDoc(doc(admin, 'priceRecords', 'r3'), { ...record, quantity: 0 }));
+    await assertSucceeds(getDoc(doc(user, 'priceRecords', 'r1')));
+    await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), 'priceRecords', 'r1')));
+  });
+});

@@ -1,0 +1,39 @@
+{
+  "_note": "Sample data for the live sisaniaga project. Every document ID starts with 'sample-' so `node scripts/seed-live.mjs --delete` can remove it all. Each sample user also gets a login: its email below + samplePassword.",
+  "samplePassword": "abc123",
+  "categories": {
+    "sample-cat-packaging": { "name": "Packaging", "active": true, "priceModel": true },
+    "sample-cat-raw": { "name": "Raw material", "active": true, "priceModel": true },
+    "sample-cat-waste": { "name": "Industrial waste", "active": true, "priceModel": true },
+    "sample-cat-byproduct": { "name": "By-product", "active": true, "priceModel": false },
+    "sample-cat-food": { "name": "Food surplus", "active": true, "priceModel": false }
+  },
+  "users": {
+    "sample-user-kotak": {
+      "name": "Farid Hassan", "businessName": "Kotak Jaya Packaging (sample)", "region": "Selangor",
+      "category": "Manufacturing", "phone": "012-000 0001", "lookingFor": "Industrial materials",
+      "email": "kotakjaya@example.com", "role": "user", "status": "active"
+    },
+    "sample-user-besi": {
+      "name": "Mei Ling Tan", "businessName": "Besi Maju Workshop (sample)", "region": "Johor",
+      "category": "Metal fabrication", "phone": "012-000 0002", "lookingFor": "Packaging",
+      "email": "besimaju@example.com", "role": "user", "status": "active"
+    },
+    "sample-user-kopi": {
+      "name": "Arif Rahman", "businessName": "Kopi Pagi Cafe (sample)", "region": "W.P. Kuala Lumpur",
+      "category": "Food & Beverage", "phone": "012-000 0003", "lookingFor": "Packaging",
+      "email": "kopipagi@example.com", "role": "user", "status": "active"
+    }
+  },
+  "listings": {
+    "sample-list-cartons": { "condition": "used", "name": "Clean kraft cartons", "category": "Packaging", "quantity": 200, "unit": "units", "location": "Selangor", "price": 0.5, "sellerId": "sample-user-kotak" },
+    "sample-list-pallets": { "condition": "used", "name": "Used wooden pallets", "category": "Packaging", "quantity": 40, "unit": "units", "location": "Selangor", "price": 8, "sellerId": "sample-user-kotak" },
+    "sample-list-steel": { "condition": "new", "name": "Steel sheet offcuts", "category": "Raw material", "quantity": 350, "unit": "kg", "location": "Johor", "price": 1.2, "sellerId": "sample-user-besi" },
+    "sample-list-scrap": { "condition": "damaged", "name": "Mixed aluminium scrap", "category": "Industrial waste", "quantity": 120, "unit": "kg", "location": "Johor", "price": 3.5, "sellerId": "sample-user-besi" },
+    "sample-list-grounds": { "condition": "used", "name": "Arabica coffee grounds", "category": "By-product", "quantity": 30, "unit": "kg", "location": "W.P. Kuala Lumpur", "price": 0, "sellerId": "sample-user-kopi" }
+  },
+  "orders": {
+    "sample-order-1": { "listingId": "sample-list-cartons", "buyerId": "sample-user-kopi", "quantity": 50 },
+    "sample-order-2": { "listingId": "sample-list-steel", "buyerId": "sample-user-kotak", "quantity": 100 }
+  }
+}

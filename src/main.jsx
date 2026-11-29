@@ -61,6 +61,7 @@ import {
 } from "lucide-react";
 import { auth, db, storage } from "./firebase";
 import { analyseListingImage, analyseSearchImage, recommendSupplies } from "./ai";
+import { buildModels, CONDITIONS, MIN_RECORDS, suggestPrice } from "./pricing";
 import "./styles.css";
 
 // Used until an admin adds categories in Firestore (Admin > Categories).
@@ -85,6 +86,22 @@ function useCategories() {
     [],
   );
   return list;
+}
+const units = ["kg", "L", "packs", "units"];
+const conditionLabel = { new: "New", used: "Used", damaged: "Damaged / seconds" };
+// Live price records for the price suggestion model (signed-in users only).
+function usePriceRecords() {
+  const [records, setRecords] = useState([]);
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, "priceRecords"),
+        (s) => setRecords(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        () => setRecords([]),
+      ),
+    [],
+  );
+  return records;
 }
 const regions = [
   "Johor",
@@ -970,7 +987,7 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
           />
         )}
         {view === "savings" && <Ledger user={user} />}
-        {view === "sell" && <Sell {...{ user, profile, ping, go }} />}
+        {view === "sell" && <Sell {...{ user, profile, ping, go, categories }} />}
         {view === "my-listings" && <MyListings {...{ user, ping, go }} />}
         {view === "admin" && profile?.role === "admin" && (
           <Admin {...{ user, categories, ping }} />
@@ -1384,11 +1401,13 @@ function ListingCard({ item, index, action, publicMode, owner = false }) {
     </article>
   );
 }
-function Sell({ user, profile, ping, go }) {
-  const cats = useCats();
+function Sell({ user, profile, ping, go, categories }) {
+  const cats = useCats(),
+    priceRecords = usePriceRecords();
   const [f, setF] = useState({
       name: "",
       category: cats[0],
+      condition: "new",
       quantity: "",
       unit: "kg",
       location: normalizeRegion(profile?.region) || "W.P. Kuala Lumpur",
@@ -1432,6 +1451,11 @@ function Sell({ user, profile, ping, go }) {
       setAnalysing(false);
     }
   }
+  const priced = categories.some((c) => c.name === f.category && c.priceModel),
+    suggestion = useMemo(
+      () => (priced ? suggestPrice(priceRecords, f) : null),
+      [priced, priceRecords, f.category, f.unit, f.condition, f.quantity],
+    );
   async function submit(e) {
     e.preventDefault();
     setSaving(true);
@@ -1495,6 +1519,16 @@ function Sell({ user, profile, ping, go }) {
               ))}
             </select>
           </Field>
+          <Field label="Condition">
+            <select
+              value={f.condition}
+              onChange={(e) => setF({ ...f, condition: e.target.value })}
+            >
+              {CONDITIONS.map((c) => (
+                <option key={c} value={c}>{conditionLabel[c]}</option>
+              ))}
+            </select>
+          </Field>
           <div className="form-grid two">
             <Field label="Quantity">
               <input
@@ -1510,10 +1544,9 @@ function Sell({ user, profile, ping, go }) {
                 value={f.unit}
                 onChange={(e) => setF({ ...f, unit: e.target.value })}
               >
-                <option>kg</option>
-                <option>L</option>
-                <option>packs</option>
-                <option>units</option>
+                {units.map((u) => (
+                  <option key={u}>{u}</option>
+                ))}
               </select>
             </Field>
           </div>
@@ -1537,6 +1570,40 @@ function Sell({ user, profile, ping, go }) {
               onChange={(e) => setF({ ...f, price: e.target.value })}
             />
           </Field>
+          {priced && (
+            <div className="ai-note" aria-live="polite">
+              <Sparkles />
+              <div>
+                {suggestion ? (
+                  <>
+                    <b>
+                      Suggested RM {suggestion.low.toFixed(2)}–{suggestion.high.toFixed(2)} per {f.unit}
+                    </b>
+                    <small>
+                      Estimate RM {suggestion.price.toFixed(2)} from {suggestion.n} price records; typical
+                      error (MAE) RM {suggestion.mae.toFixed(2)}. You can still set your own price.
+                    </small>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => setF({ ...f, price: suggestion.price })}
+                    >
+                      Use suggestion
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <b>Price suggestion</b>
+                    <small>
+                      {Number(f.quantity) > 0
+                        ? `Not enough price records yet for ${f.category} sold in ${f.unit} (needs ${MIN_RECORDS}).`
+                        : "Enter a quantity to get a suggested price."}
+                    </small>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </section>
         <aside className="listing-photo-panel">
           <b>Listing photo</b>
@@ -1709,7 +1776,8 @@ function MyListings({ user, ping, go }) {
     [loadingListings, setLoadingListings] = useState(true),
     [sales, setSales] = useState([]),
     [loadingSales, setLoadingSales] = useState(true),
-    [removing, setRemoving] = useState("");
+    [removing, setRemoving] = useState(""),
+    [editing, setEditing] = useState(null);
   useEffect(() => {
     const stopListings = onSnapshot(
         query(collection(db, "listings"), where("sellerId", "==", user.uid)),
@@ -1770,6 +1838,32 @@ function MyListings({ user, ping, go }) {
       ? new Intl.DateTimeFormat("en-MY", { dateStyle: "medium" }).format(date)
       : "Date unavailable";
   };
+  async function saveEdit(e, listing) {
+    e.preventDefault();
+    const sold = listing.quantity - (listing.remainingQuantity ?? listing.quantity),
+      quantity = Number(editing.quantity);
+    if (!(quantity > sold)) {
+      ping(`Quantity must be more than the ${sold} ${listing.unit} already reserved.`);
+      return;
+    }
+    setRemoving(listing.id);
+    try {
+      await updateDoc(doc(db, "listings", listing.id), {
+        name: editing.name.trim(),
+        condition: editing.condition,
+        price: Number(editing.price),
+        quantity,
+        remainingQuantity: quantity - sold,
+        updatedAt: serverTimestamp(),
+      });
+      setEditing(null);
+      ping("Listing updated.");
+    } catch {
+      ping("This listing could not be updated.");
+    } finally {
+      setRemoving("");
+    }
+  }
   async function removeListing(listing) {
     if (!window.confirm(`Delete “${listing.name}”? This cannot be undone.`))
       return;
@@ -1844,14 +1938,79 @@ function MyListings({ user, ping, go }) {
                     <small>Order value</small>
                     <b>{result.total ? money(result.total) : "RM 0"}</b>
                   </span>
+                  {listing.status === "available" && (
+                    <button
+                      className="text-link"
+                      type="button"
+                      disabled={removing === listing.id}
+                      onClick={() =>
+                        setEditing(
+                          editing?.id === listing.id
+                            ? null
+                            : {
+                                id: listing.id,
+                                name: listing.name,
+                                condition: listing.condition || "new",
+                                price: listing.price,
+                                quantity: listing.quantity,
+                              },
+                        )
+                      }
+                    >
+                      {editing?.id === listing.id ? "Cancel edit" : "Edit"}
+                    </button>
+                  )}
                   <button
                     className="text-danger"
                     type="button"
                     disabled={removing === listing.id}
                     onClick={() => removeListing(listing)}
                   >
-                    {removing === listing.id ? "Deleting…" : "Delete listing"}
+                    {removing === listing.id ? "Saving…" : "Delete listing"}
                   </button>
+                  {editing?.id === listing.id && (
+                    <form className="listing-edit form-grid two" onSubmit={(e) => saveEdit(e, listing)}>
+                      <Field label="Name">
+                        <input
+                          required
+                          value={editing.name}
+                          onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                        />
+                      </Field>
+                      <Field label="Condition">
+                        <select
+                          value={editing.condition}
+                          onChange={(e) => setEditing({ ...editing, condition: e.target.value })}
+                        >
+                          {CONDITIONS.map((c) => (
+                            <option key={c} value={c}>{conditionLabel[c]}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label={`Total quantity (${listing.unit})`}>
+                        <input
+                          required
+                          type="number"
+                          min="1"
+                          value={editing.quantity}
+                          onChange={(e) => setEditing({ ...editing, quantity: e.target.value })}
+                        />
+                      </Field>
+                      <Field label={`Price per ${listing.unit} (RM)`}>
+                        <input
+                          required
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={editing.price}
+                          onChange={(e) => setEditing({ ...editing, price: e.target.value })}
+                        />
+                      </Field>
+                      <button className="button ink small" disabled={removing === listing.id}>
+                        Save changes
+                      </button>
+                    </form>
+                  )}
                 </article>
               );
             })}
@@ -2051,7 +2210,11 @@ function Admin({ user, categories, ping }) {
     [listings, setListings] = useState([]),
     [orders, setOrders] = useState([]),
     [busy, setBusy] = useState(""),
-    [newCat, setNewCat] = useState("");
+    [newCat, setNewCat] = useState(""),
+    priceRecords = usePriceRecords(),
+    [rec, setRec] = useState({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" });
+  const models = useMemo(() => buildModels(priceRecords), [priceRecords]),
+    pricedCats = categories.filter((c) => c.priceModel).map((c) => c.name);
   useEffect(() => {
     const keep = (set) => (s) => set(s.docs.map((d) => ({ id: d.id, ...d.data() })));
     const stops = [
@@ -2125,6 +2288,38 @@ function Admin({ user, categories, ping }) {
       "Default categories added.",
       "The default categories could not be added.",
     );
+  function saveRecord(e) {
+    e.preventDefault();
+    const { id, ...fields } = rec,
+      data = {
+        category: fields.category || pricedCats[0] || categories[0]?.name || "",
+        unit: fields.unit,
+        condition: fields.condition,
+        quantity: Number(fields.quantity),
+        pricePerUnit: Number(fields.pricePerUnit),
+        source: fields.source.trim(),
+        createdAt: fields.createdAt || serverTimestamp(),
+      };
+    run(
+      "record",
+      async () => {
+        await (id ? setDoc(doc(db, "priceRecords", id), data) : addDoc(collection(db, "priceRecords"), data));
+        setRec({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" });
+      },
+      id ? "Price record updated." : "Price record added.",
+      "The price record could not be saved.",
+    );
+  }
+  function exportCsv() {
+    const cols = ["category", "unit", "condition", "quantity", "pricePerUnit", "source"],
+      cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`,
+      csv = [cols.join(","), ...priceRecords.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\n"),
+      a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "price_records.csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
   function renameCategory(c) {
     const name = prompt("New category name", c.name)?.trim();
     if (!name || name === c.name) return;
@@ -2134,7 +2329,7 @@ function Admin({ user, categories, ping }) {
     <main className="workspace-page">
       <PageHead title="Admin" text="Manage users, listings and material categories." />
       <div className="filters workspace-filters" role="tablist" aria-label="Admin sections">
-        {["Users", "Listings", "Categories"].map((x) => (
+        {["Users", "Listings", "Categories", "Price data"].map((x) => (
           <button
             key={x}
             role="tab"
@@ -2248,6 +2443,38 @@ function Admin({ user, categories, ping }) {
             text="Remove listings that break the marketplace rules."
             side={`${listings.length} LISTINGS`}
           />
+          <div className="seller-order-table-wrap">
+            <table className="seller-order-table" aria-label="Stock level per category">
+              <thead>
+                <tr>
+                  <th scope="col">Category</th>
+                  <th scope="col">Live listings</th>
+                  <th scope="col">Stock available</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(
+                  listings
+                    .filter((l) => l.status === "available")
+                    .reduce((acc, l) => {
+                      const key = l.category || "Uncategorised";
+                      acc[key] ||= { count: 0, stock: {} };
+                      acc[key].count++;
+                      acc[key].stock[l.unit] = (acc[key].stock[l.unit] || 0) + Number(l.remainingQuantity ?? l.quantity ?? 0);
+                      return acc;
+                    }, {}),
+                )
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([category, v]) => (
+                    <tr key={category}>
+                      <td><b>{category}</b></td>
+                      <td>{v.count}</td>
+                      <td>{Object.entries(v.stock).map(([u, q]) => `${q} ${u}`).join(", ")}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
           {listings.length ? (
             <div className="seller-order-table-wrap">
               <table className="seller-order-table">
@@ -2294,6 +2521,157 @@ function Admin({ user, categories, ping }) {
             </div>
           ) : (
             <Empty icon={Package} title="No listings" text="Listings from every business appear here." />
+          )}
+        </section>
+      )}
+      {tab === "Price data" && (
+        <section className="seller-orders">
+          <PanelHead
+            title="Price model"
+            text={`One model per category and unit. MAE is the leave-one-out mean absolute error; a group needs ${MIN_RECORDS} records.`}
+            side={`${priceRecords.length} RECORDS`}
+          />
+          <div className="seller-order-table-wrap">
+            <table className="seller-order-table" aria-label="Price model accuracy">
+              <thead>
+                <tr>
+                  <th scope="col">Category</th>
+                  <th scope="col">Unit</th>
+                  <th scope="col">Records</th>
+                  <th scope="col">MAE (RM)</th>
+                  <th scope="col">Coefficients</th>
+                </tr>
+              </thead>
+              <tbody>
+                {models.map((m) => (
+                  <tr key={`${m.category}|${m.unit}`}>
+                    <td><b>{m.category}</b></td>
+                    <td>{m.unit}</td>
+                    <td>{m.n}</td>
+                    <td>{m.mae == null ? `needs ${Math.max(0, MIN_RECORDS - m.n)} more` : m.mae.toFixed(3)}</td>
+                    <td>
+                      <small>
+                        {m.model
+                          ? m.model.cols
+                              .map((j, i) => `${["intercept", "used", "damaged", "ln(qty)"][j]} ${m.model.coef[i].toFixed(3)}`)
+                              .join(" · ")
+                          : "-"}
+                      </small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PanelHead
+            title={rec.id ? "Edit price record" : "Add price record"}
+            text="Use real prices from public listings or supplier quotes, and note the source."
+          />
+          <form className="form-grid two" onSubmit={saveRecord}>
+            <Field label="Category">
+              <select
+                value={rec.category || pricedCats[0] || categories[0]?.name || ""}
+                onChange={(e) => setRec({ ...rec, category: e.target.value })}
+              >
+                {(pricedCats.length ? pricedCats : categories.map((c) => c.name)).map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Unit">
+              <select value={rec.unit} onChange={(e) => setRec({ ...rec, unit: e.target.value })}>
+                {units.map((u) => (
+                  <option key={u}>{u}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Condition">
+              <select value={rec.condition} onChange={(e) => setRec({ ...rec, condition: e.target.value })}>
+                {CONDITIONS.map((c) => (
+                  <option key={c} value={c}>{conditionLabel[c]}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Quantity">
+              <input required type="number" min="0.01" step="any" value={rec.quantity} onChange={(e) => setRec({ ...rec, quantity: e.target.value })} />
+            </Field>
+            <Field label="Price per unit (RM)">
+              <input required type="number" min="0" step="0.01" value={rec.pricePerUnit} onChange={(e) => setRec({ ...rec, pricePerUnit: e.target.value })} />
+            </Field>
+            <Field label="Source">
+              <input value={rec.source} onChange={(e) => setRec({ ...rec, source: e.target.value })} placeholder="e.g. public listing, supplier quote" />
+            </Field>
+            <button className="button ink small" disabled={busy === "record" || !categories.length}>
+              {rec.id ? "Save record" : "Add record"}
+            </button>
+            {rec.id && (
+              <button type="button" className="text-link" onClick={() => setRec({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" })}>
+                Cancel edit
+              </button>
+            )}
+          </form>
+          {!categories.length && <small>Save categories first (Categories tab).</small>}
+          <PanelHead
+            title="Price records"
+            text="Training data for the price suggestion."
+            side={
+              <button type="button" className="text-link" onClick={exportCsv} disabled={!priceRecords.length}>
+                Export CSV
+              </button>
+            }
+          />
+          {priceRecords.length ? (
+            <div className="seller-order-table-wrap">
+              <table className="seller-order-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Category</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Condition</th>
+                    <th scope="col">Quantity</th>
+                    <th scope="col">RM / unit</th>
+                    <th scope="col">Source</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...priceRecords]
+                    .sort((a, b) => `${a.category}${a.unit}`.localeCompare(`${b.category}${b.unit}`) || a.quantity - b.quantity)
+                    .map((r) => (
+                      <tr key={r.id}>
+                        <td>{r.category}</td>
+                        <td>{r.unit}</td>
+                        <td>{conditionLabel[r.condition] || r.condition}</td>
+                        <td>{r.quantity}</td>
+                        <td>{Number(r.pricePerUnit).toFixed(2)}</td>
+                        <td><small>{r.source || "-"}</small></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => setRec({ ...r, quantity: String(r.quantity), pricePerUnit: String(r.pricePerUnit), source: r.source || "" })}
+                          >
+                            Edit
+                          </button>{" "}
+                          <button
+                            type="button"
+                            className="text-danger"
+                            disabled={busy === r.id}
+                            onClick={() =>
+                              confirm("Delete this price record?") &&
+                              run(r.id, () => deleteDoc(doc(db, "priceRecords", r.id)), "Price record deleted.", "The price record could not be deleted.")
+                            }
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty icon={CircleDollarSign} title="No price records yet" text="Add at least five records per category and unit to turn on price suggestions." />
           )}
         </section>
       )}
