@@ -6,6 +6,7 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  deleteDoc,
   doc,
   getDoc,
   runTransaction,
@@ -21,6 +22,7 @@ const listing = {
   name: 'Coffee grounds',
   category: 'By-product',
   quantity: 20,
+  remainingQuantity: 20,
   unit: 'kg',
   location: 'Bangsar',
   price: 40,
@@ -31,7 +33,7 @@ const listing = {
 
 beforeAll(async () => {
   environment = await initializeTestEnvironment({
-    projectId: 'workshop2026-foodlink',
+    projectId: 'demo-workshop2026-foodlink',
     firestore: {
       host: '127.0.0.1',
       port: 8080,
@@ -66,38 +68,64 @@ describe('FoodLink Firestore boundaries', () => {
   it('rejects a standalone reservation without its matching order', async () => {
     const db = environment.authenticatedContext('buyer-1').firestore();
     await assertFails(updateDoc(doc(db, 'listings', 'listing-1'), {
-      status: 'reserved',
-      reservedBy: 'buyer-1',
-      reservedAt: serverTimestamp(),
+      status: 'available',
+      remainingQuantity: 15,
+    }));
+    await assertFails(updateDoc(doc(db, 'listings', 'listing-1'), {
+      status: 'available',
+      remainingQuantity: 15,
+      lastOrderId: 'no-such-order',
+    }));
+  });
+
+  it('rejects a stock drop that reuses an existing order', async () => {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'orders', 'old-order'), {
+        listingId: 'listing-1',
+        buyerId: 'buyer-1',
+        sellerId: 'seller-1',
+        quantity: 5,
+        status: 'confirmed',
+      });
+    });
+    const db = environment.authenticatedContext('buyer-1').firestore();
+    await assertFails(updateDoc(doc(db, 'listings', 'listing-1'), {
+      status: 'available',
+      remainingQuantity: 15,
+      lastOrderId: 'old-order',
     }));
   });
 
   it('allows one atomic reservation with a listing-derived order', async () => {
     const db = environment.authenticatedContext('buyer-1').firestore();
+    // Mirrors Reserve() in src/main.jsx.
     await assertSucceeds(runTransaction(db, async (transaction) => {
       const listingRef = doc(db, 'listings', 'listing-1');
-      const snapshot = await transaction.get(listingRef);
-      const live = snapshot.data();
+      const live = (await transaction.get(listingRef)).data();
+      const quantity = 5;
 
       transaction.update(listingRef, {
-        status: 'reserved',
-        reservedBy: 'buyer-1',
-        reservedAt: serverTimestamp(),
+        status: 'available',
+        remainingQuantity: live.remainingQuantity - quantity,
+        lastOrderId: 'order-1',
       });
-      transaction.set(doc(db, 'orders', 'listing-1'), {
+      transaction.set(doc(db, 'orders', 'order-1'), {
         listingId: 'listing-1',
         itemName: live.name,
         buyerId: 'buyer-1',
         buyerName: 'Aina Bakery',
         sellerId: live.sellerId,
         sellerName: live.business,
-        total: live.price,
-        status: 'reserved',
+        quantity,
+        unit: live.unit,
+        unitPrice: live.price,
+        total: live.price * quantity,
+        status: 'confirmed',
         createdAt: serverTimestamp(),
       });
     }));
 
-    await assertSucceeds(getDoc(doc(db, 'orders', 'listing-1')));
+    await assertSucceeds(getDoc(doc(db, 'orders', 'order-1')));
   });
 
   it('rejects a forged order and immutable order changes', async () => {
@@ -125,5 +153,109 @@ describe('FoodLink Firestore boundaries', () => {
     await assertFails(updateDoc(doc(buyerDb, 'orders', 'sealed-order'), {
       sellerId: 'buyer-1',
     }));
+  });
+});
+
+describe('FoodLink roles and admin', () => {
+  const seedUsers = () => environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', 'admin-1'), { name: 'Admin', role: 'admin', status: 'active' });
+    await setDoc(doc(db, 'users', 'user-1'), { name: 'User', role: 'user', status: 'active' });
+    await setDoc(doc(db, 'users', 'gone-1'), { name: 'Gone', role: 'user', status: 'deactivated' });
+  });
+  beforeEach(seedUsers);
+
+  it('lets a new user create a plain profile but not an admin one', async () => {
+    const db = environment.authenticatedContext('new-1').firestore();
+    await assertFails(setDoc(doc(db, 'users', 'new-1'), { name: 'New', role: 'admin' }));
+    await assertSucceeds(setDoc(doc(db, 'users', 'new-1'), { name: 'New' }));
+  });
+
+  it('stops users promoting themselves or changing their own status', async () => {
+    const db = environment.authenticatedContext('user-1').firestore();
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { role: 'admin' }));
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { status: 'deactivated' }));
+    await assertSucceeds(updateDoc(doc(db, 'users', 'user-1'), { name: 'Renamed' }));
+    await assertFails(getDoc(doc(db, 'users', 'admin-1')));
+  });
+
+  it('lets an admin change another user role and status, but nothing else', async () => {
+    const db = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(getDoc(doc(db, 'users', 'user-1')));
+    await assertSucceeds(updateDoc(doc(db, 'users', 'user-1'), { role: 'admin' }));
+    await assertSucceeds(updateDoc(doc(db, 'users', 'gone-1'), { status: 'active' }));
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { name: 'Hacked' }));
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { role: 'owner' }));
+    await assertFails(updateDoc(doc(db, 'users', 'admin-1'), { role: 'user' }));
+  });
+
+  it('blocks a deactivated user from listing and lets an admin remove any listing', async () => {
+    const gone = environment.authenticatedContext('gone-1').firestore();
+    await assertFails(setDoc(doc(gone, 'listings', 'listing-9'), { ...listing, sellerId: 'gone-1' }));
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(deleteDoc(doc(admin, 'listings', 'listing-1')));
+  });
+
+  it('stops admins from listing or ordering', async () => {
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertFails(setDoc(doc(admin, 'listings', 'listing-admin'), { ...listing, sellerId: 'admin-1' }));
+    await assertFails(runTransaction(admin, async (transaction) => {
+      const listingRef = doc(admin, 'listings', 'listing-1');
+      const live = (await transaction.get(listingRef)).data();
+      transaction.update(listingRef, { status: 'available', remainingQuantity: live.remainingQuantity - 1, lastOrderId: 'admin-order' });
+      transaction.set(doc(admin, 'orders', 'admin-order'), {
+        listingId: 'listing-1', itemName: live.name, buyerId: 'admin-1', buyerName: 'Admin',
+        sellerId: live.sellerId, sellerName: live.business, quantity: 1, unit: live.unit,
+        unitPrice: live.price, total: live.price, status: 'confirmed', createdAt: serverTimestamp(),
+      });
+    }));
+  });
+
+  it('lets only admins write categories', async () => {
+    const category = { name: 'Packaging', active: true, priceModel: true };
+    const user = environment.authenticatedContext('user-1').firestore();
+    await assertFails(setDoc(doc(user, 'categories', 'packaging'), category));
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(setDoc(doc(admin, 'categories', 'packaging'), category));
+    await assertFails(setDoc(doc(admin, 'categories', 'bad'), { name: '', active: true, priceModel: false }));
+    await assertSucceeds(getDoc(doc(environment.unauthenticatedContext().firestore(), 'categories', 'packaging')));
+  });
+});
+
+describe('FoodLink listing edit and price records', () => {
+  beforeEach(() => environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', 'admin-1'), { name: 'Admin', role: 'admin', status: 'active' });
+    // 20 listed, 5 already sold.
+    await setDoc(doc(db, 'listings', 'listing-1'), { ...listing, remainingQuantity: 15 });
+  }));
+
+  it('lets the owner edit details while keeping the sold amount', async () => {
+    const db = environment.authenticatedContext('seller-1').firestore();
+    await assertSucceeds(updateDoc(doc(db, 'listings', 'listing-1'), {
+      name: 'Coffee grounds (dried)', condition: 'used', price: 30, quantity: 30, remainingQuantity: 25,
+    }));
+  });
+
+  it('rejects edits that change the sold amount, bad values or come from others', async () => {
+    const owner = environment.authenticatedContext('seller-1').firestore();
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { quantity: 30, remainingQuantity: 30 }));
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { quantity: 5, remainingQuantity: 0 }));
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { condition: 'broken' }));
+    await assertFails(updateDoc(doc(owner, 'listings', 'listing-1'), { sellerId: 'seller-2' }));
+    const other = environment.authenticatedContext('buyer-1').firestore();
+    await assertFails(updateDoc(doc(other, 'listings', 'listing-1'), { price: 1 }));
+  });
+
+  it('lets only admins write valid price records, and signed-in users read them', async () => {
+    const record = { category: 'Packaging', unit: 'units', condition: 'used', quantity: 100, pricePerUnit: 0.4, source: 'Supplier quote' };
+    const user = environment.authenticatedContext('buyer-1').firestore();
+    await assertFails(setDoc(doc(user, 'priceRecords', 'r1'), record));
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertSucceeds(setDoc(doc(admin, 'priceRecords', 'r1'), record));
+    await assertFails(setDoc(doc(admin, 'priceRecords', 'r2'), { ...record, condition: 'broken' }));
+    await assertFails(setDoc(doc(admin, 'priceRecords', 'r3'), { ...record, quantity: 0 }));
+    await assertSucceeds(getDoc(doc(user, 'priceRecords', 'r1')));
+    await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), 'priceRecords', 'r1')));
   });
 });

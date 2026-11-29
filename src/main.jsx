@@ -62,16 +62,48 @@ import {
 } from "lucide-react";
 import { auth, db, storage } from "./firebase";
 import { analyseListingImage, analyseSearchImage, recommendSupplies } from "./ai";
+import { buildModels, CONDITIONS, MIN_RECORDS, suggestPrice } from "./pricing";
 import "./styles.css";
 
-const cats = [
-  "All",
+// Used until an admin adds categories in Firestore (Admin > Categories).
+const defaultCats = [
   "Food surplus",
   "Raw material",
   "By-product",
   "Industrial waste",
   "Packaging",
 ];
+const CategoriesContext = React.createContext(defaultCats);
+const useCats = () => React.useContext(CategoriesContext);
+function useCategories() {
+  const [list, setList] = useState([]);
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, "categories"),
+        (s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        () => setList([]),
+      ),
+    [],
+  );
+  return list;
+}
+const units = ["kg", "L", "packs", "units"];
+const conditionLabel = { new: "New", used: "Used", damaged: "Damaged / seconds" };
+// Live price records for the price suggestion model (signed-in users only).
+function usePriceRecords() {
+  const [records, setRecords] = useState([]);
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, "priceRecords"),
+        (s) => setRecords(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        () => setRecords([]),
+      ),
+    [],
+  );
+  return records;
+}
 const regions = [
   "Johor",
   "Kedah",
@@ -168,7 +200,15 @@ function App() {
     [needsOnboarding, setNeedsOnboarding] = useState(false),
     [toast, setToast] = useState(""),
     [busy, setBusy] = useState(false),
-    market = useMarketplace();
+    market = useMarketplace(),
+    categories = useCategories();
+  const catNames = useMemo(() => {
+    const active = categories
+      .filter((c) => c.active !== false)
+      .map((c) => c.name)
+      .sort();
+    return active.length ? active : defaultCats;
+  }, [categories]);
   const ping = (t) => {
     setToast(t);
     clearTimeout(window.__toast);
@@ -273,7 +313,7 @@ function App() {
     }
   }
   return (
-    <>
+    <CategoriesContext.Provider value={catNames}>
       {toast && <Toast text={toast} />}{" "}
       {!authReady ? (
         <main className="auth-loading" role="status" aria-live="polite">
@@ -286,8 +326,21 @@ function App() {
           profile={profile}
           complete={completeOnboarding}
         />
+      ) : user && profile?.status === "deactivated" ? (
+        <main className="auth-loading" role="alert">
+          <Brand />
+          <span>
+            This account has been deactivated by an administrator. Contact the
+            FoodLink admin team to restore access.
+          </span>
+          <button className="button ink small" onClick={() => signOut(auth)}>
+            <LogOut /> Sign out
+          </button>
+        </main>
       ) : user ? (
-        <Workspace {...{ user, profile, setProfile, market, ping }} />
+        <Workspace
+          {...{ user, profile, setProfile, market, ping, categories }}
+        />
       ) : (
         <Landing market={market} openAuth={openAuth} />
       )}
@@ -301,7 +354,7 @@ function App() {
           close={() => setAuthOpen(false)}
         />
       )}
-    </>
+    </CategoriesContext.Provider>
   );
 }
 
@@ -557,8 +610,8 @@ function Onboarding({ user, profile, complete }) {
           <span>YOUR BUSINESS PROFILE</span>
           <h1>Tell the network what helps your business move.</h1>
           <p>
-            These details help FoodLink surface nearby supply and relevant group
-            buys. You can edit them later.
+            These details help FoodLink surface nearby supply. You can edit
+            them later.
           </p>
         </div>
         <section className="onboarding-photo">
@@ -731,20 +784,13 @@ function Landing({ market, openAuth }) {
                 <dt>Local first</dt>
                 <dd>Choose your area</dd>
               </div>
-              <div>
-                <dt>Shared route</dt>
-                <dd>Join a group buy</dd>
-              </div>
             </dl>
           </div>
-          <DispatchBoard />
         </section>
         <section className="ticker">
           {[
             "LIST SURPLUS",
             "MATCH NEARBY DEMAND",
-            "POOL PURCHASES",
-            "CONSOLIDATE DELIVERY",
             "TRACK IMPACT",
           ].map((x) => (
             <span key={x}>{x}</span>
@@ -790,7 +836,7 @@ function Landing({ market, openAuth }) {
           <div>
             <h2>Every action moves through one shared operating loop.</h2>
             <p>
-              FoodLink keeps sourcing, surplus, buying groups and impact in the
+              FoodLink keeps sourcing, surplus, orders and impact in the
               same record—so the network becomes more useful with every
               transaction.
             </p>
@@ -807,10 +853,6 @@ function Landing({ market, openAuth }) {
               [
                 "Rank the useful matches",
                 "Compare proximity, price, available stock and supplier reliability.",
-              ],
-              [
-                "Combine the route",
-                "Pool similar demand and consolidate delivery into a practical run.",
               ],
               [
                 "Keep the impact ledger",
@@ -840,7 +882,7 @@ function Landing({ market, openAuth }) {
             </h2>
             <p>
               No separate sustainability workflow. The impact follows the
-              transaction: supply reused, demand combined and routes avoided.
+              transaction: supply reused instead of thrown away.
             </p>
           </div>
         </section>
@@ -856,70 +898,14 @@ function Landing({ market, openAuth }) {
   );
 }
 
-function DispatchBoard() {
-  return (
-    <div className="dispatch">
-      <header>
-        <span>DISPATCH / KB-104</span>
-        <b>GROUP BUY ACTIVE</b>
-      </header>
-      <div className="dispatch-route">
-        <div className="supplier">
-          <Store />
-          <span>
-            <b>Maju Supply Co.</b>
-            <small>95 kg confirmed</small>
-          </span>
-        </div>
-        <div className="route-line">
-          <i>
-            <Truck />
-          </i>
-        </div>
-        <div className="stops">
-          {[
-            ["Bangsar", "30 kg"],
-            ["Petaling Jaya", "40 kg"],
-            ["TTDI", "25 kg"],
-          ].map((x, i) => (
-            <div key={x[0]}>
-              <em>0{i + 1}</em>
-              <span>
-                <b>{x[0]}</b>
-                <small>{x[1]}</small>
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="dispatch-summary">
-        <div>
-          <span>Combined order</span>
-          <b>RM 468</b>
-        </div>
-        <div>
-          <span>Estimated saving</span>
-          <b>RM 152</b>
-        </div>
-        <div>
-          <span>Delivery plan</span>
-          <b>1 route</b>
-        </div>
-      </div>
-      <p>
-        Illustrative scenario based on the product workflow—not a verified live
-        transaction.
-      </p>
-    </div>
-  );
-}
-
-function Workspace({ user, profile, setProfile, market, ping }) {
+function Workspace({ user, profile, setProfile, market, ping, categories }) {
   const [view, setView] = useState("home"),
     [menu, setMenu] = useState(false),
-    [notice, setNotice] = useState(false),
     [panel, setPanel] = useState(),
     [picked, setPicked] = useState();
+  // Admins run the platform and do not trade: they only get Admin, Browse (view only) and Profile.
+  const isAdmin = profile?.role === "admin",
+    current = isAdmin && !["admin", "market", "profile"].includes(view) ? "admin" : view;
   const go = (v) => {
     setView(v);
     setMenu(false);
@@ -936,9 +922,12 @@ function Workspace({ user, profile, setProfile, market, ping }) {
           <X />
         </button>
         <nav>
-          {nav.map(([label, id, Icon]) => (
+          {(isAdmin
+            ? [["Admin", "admin", ShieldCheck], ["Browse", "market", Store]]
+            : nav
+          ).map(([label, id, Icon]) => (
             <button
-              className={view === id ? "active" : ""}
+              className={current === id ? "active" : ""}
               onClick={() => go(id)}
               key={id}
             >
@@ -975,9 +964,11 @@ function Workspace({ user, profile, setProfile, market, ping }) {
           </button>
           <div />
           <section>
-            <button className="button ink small" onClick={() => go("sell")}>
-              <Plus /> List surplus
-            </button>
+            {!isAdmin && (
+              <button className="button ink small" onClick={() => go("sell")}>
+                <Plus /> List surplus
+              </button>
+            )}
             <button
               aria-label="Open business profile"
               className="avatar-button"
@@ -988,10 +979,10 @@ function Workspace({ user, profile, setProfile, market, ping }) {
           </section>
         </header>
         {market.error && <div className="workspace-notice">{market.error}</div>}
-        {view === "home" && (
+        {current === "home" && (
           <Command {...{ user, profile, items: market.items, go, setPicked }} />
         )}
-        {view === "market" && (
+        {current === "market" && (
           <Exchange
             {...{
               user,
@@ -999,44 +990,61 @@ function Workspace({ user, profile, setProfile, market, ping }) {
               items: market.items,
               loading: market.loading,
               setPicked,
+              viewOnly: isAdmin,
             }}
           />
         )}
-        {view === "group" && <GroupBuys {...{ user, profile, ping }} />}
-        {view === "savings" && <Ledger user={user} />}
-        {view === "sell" && <Sell {...{ user, profile, ping, go }} />}
-        {view === "my-listings" && <MyListings {...{ user, ping, go }} />}
-        {view === "profile" && (
+        {current === "group" && !isAdmin && <GroupBuys {...{ user, profile, ping }} />}
+        {current === "savings" && <Ledger user={user} />}
+        {current === "sell" && <Sell {...{ user, profile, ping, go, categories }} />}
+        {current === "my-listings" && <MyListings {...{ user, ping, go }} />}
+        {current === "admin" && isAdmin && (
+          <Admin {...{ user, categories, ping }} />
+        )}
+        {current === "profile" && (
           <Profile {...{ user, profile, setProfile, ping }} />
         )}
       </div>
       <nav className="mobile-tabbar" aria-label="Main navigation">
-        <button aria-current={view === "home" ? "page" : undefined} className={view === "home" ? "active" : ""} onClick={() => go("home")}>
-          <Home />
-          <span>Home</span>
-        </button>
-        <button aria-current={view === "market" ? "page" : undefined} className={view === "market" ? "active" : ""} onClick={() => go("market")}>
+        {isAdmin ? (
+          <button aria-current={current === "admin" ? "page" : undefined} className={current === "admin" ? "active" : ""} onClick={() => go("admin")}>
+            <ShieldCheck />
+            <span>Admin</span>
+          </button>
+        ) : (
+          <button aria-current={current === "home" ? "page" : undefined} className={current === "home" ? "active" : ""} onClick={() => go("home")}>
+            <Home />
+            <span>Home</span>
+          </button>
+        )}
+        <button aria-current={current === "market" ? "page" : undefined} className={current === "market" ? "active" : ""} onClick={() => go("market")}>
           <Store />
           <span>Browse</span>
         </button>
+        {!isAdmin && (<>
         <button
-          aria-current={view === "sell" ? "page" : undefined}
-          className={`list-tab ${view === "sell" ? "active" : ""}`}
+          aria-current={current === "sell" ? "page" : undefined}
+          className={`list-tab ${current === "sell" ? "active" : ""}`}
           onClick={() => go("sell")}
         >
           <Plus />
           <span>List</span>
         </button>
-        <button aria-current={view === "group" ? "page" : undefined} className={view === "group" ? "active" : ""} onClick={() => go("group")}>
+        <button aria-current={current === "my-listings" ? "page" : undefined} className={current === "my-listings" ? "active" : ""} onClick={() => go("my-listings")}>
+          <CircleDollarSign />
+          <span>Sales</span>
+        </button>
+        <button aria-current={current === "group" ? "page" : undefined} className={current === "group" ? "active" : ""} onClick={() => go("group")}>
           <UsersRound />
           <span>Groups</span>
         </button>
-        <button aria-current={view === "profile" ? "page" : undefined} className={view === "profile" ? "active" : ""} onClick={() => go("profile")}>
+        </>)}
+        <button aria-current={current === "profile" ? "page" : undefined} className={current === "profile" ? "active" : ""} onClick={() => go("profile")}>
           <UserRound />
           <span>Profile</span>
         </button>
       </nav>
-      {picked && (
+      {picked && !isAdmin && (
         <Drawer
           title="Reserve supply"
           sub="Review listing and match quality"
@@ -1127,7 +1135,8 @@ function Command({ profile, items, go, setPicked, user }) {
   );
 }
 
-function Exchange({ user, items, loading, setPicked }) {
+function Exchange({ user, items, loading, setPicked, viewOnly = false }) {
+  const cats = useCats();
   const [q, setQ] = useState(""),
     [cat, setCat] = useState("All"),
     [area, setArea] = useState("All"),
@@ -1143,7 +1152,7 @@ function Exchange({ user, items, loading, setPicked }) {
     setImageSearchBusy(true);
     setImageSearchNote("");
     try {
-      const result = await analyseSearchImage(file);
+      const result = await analyseSearchImage(file, cats);
       setQ(result.query);
       setCat(result.category);
       setImageSearchNote(result.summary);
@@ -1177,7 +1186,11 @@ function Exchange({ user, items, loading, setPicked }) {
     <main className="workspace-page">
       <PageHead
         title="Surplus near you"
-        text="Tap any item to see the seller, choose how much you need and reserve it."
+        text={
+          viewOnly
+            ? "View-only marketplace. Admin accounts cannot reserve listings."
+            : "Tap any item to see the seller, choose how much you need and reserve it."
+        }
         action={
           <div className="result-count">
             <b>{shown.length}</b>
@@ -1202,7 +1215,7 @@ function Exchange({ user, items, loading, setPicked }) {
         <label className="select-field filter-select">
           <span>Category</span>
           <select value={cat} onChange={(e) => setCat(e.target.value)}>
-            {cats.map((category) => <option key={category}>{category}</option>)}
+            {["All", ...cats].map((category) => <option key={category}>{category}</option>)}
           </select>
         </label>
         <label className="select-field filter-select">
@@ -1227,6 +1240,7 @@ function Exchange({ user, items, loading, setPicked }) {
               item={x}
               index={i}
               owner={x.sellerId === user?.uid}
+              publicMode={viewOnly}
               action={() => x.sellerId !== user?.uid && setPicked(x)}
             />
           ))}
@@ -1239,6 +1253,48 @@ function Exchange({ user, items, loading, setPicked }) {
           text="Clear the category or try a broader search."
         />
       )}
+    </main>
+  );
+}
+
+function Demand({ profile, items, go }) {
+  const plans = [
+    ["Fresh produce", Leaf, "4 days", 82],
+    ["Packaging", Box, "9 days", 61],
+    ["Cooking oil", Package, "14 days", 38],
+  ];
+  return (
+    <main className="workspace-page">
+      <PageHead
+        title="Demand plan"
+        text={`A practical restock view for ${profile?.category || "your business"}, using profile signals and nearby availability.`}
+      />
+      <div className="forecast-board">
+        {plans.map(([name, Icon, days, c]) => (
+          <article key={name}>
+            <Icon />
+            <span>RESTOCK WINDOW</span>
+            <h2>{name}</h2>
+            <b>{days}</b>
+            <Progress value={c} />
+            <small>{c}% illustrative confidence</small>
+            <button className="button ghost" onClick={() => go("market")}>
+              Find available supply <ArrowRight />
+            </button>
+          </article>
+        ))}
+      </div>
+      <div className="method-note">
+        <ShieldCheck />
+        <div>
+          <b>How this plan works</b>
+          <p>
+            This prototype uses your profile and exchange inventory. It does not
+            yet train on historical purchasing data.
+          </p>
+        </div>
+        <span>{items.length} inventory signals</span>
+      </div>
     </main>
   );
 }
@@ -1283,8 +1339,7 @@ function GroupBuys({ user, profile, ping }) {
     }
   }
   async function join(group) {
-    if (group.ownerId === user.uid || group.memberIds?.includes(user.uid))
-      return;
+    if (group.ownerId === user.uid || group.memberIds?.includes(user.uid)) return;
     try {
       await updateDoc(doc(db, "groupBuys", group.id), {
         memberIds: [...(group.memberIds || []), user.uid],
@@ -1307,134 +1362,47 @@ function GroupBuys({ user, profile, ping }) {
       />
       {open && (
         <form className="inline-form" onSubmit={create}>
-          <PanelHead
-            title="New demand signal"
-            text="Tell nearby businesses what you need and when."
-          />
+          <PanelHead title="New demand signal" text="Tell nearby businesses what you need and when." />
           <div className="form-grid">
             <Field label="Item needed">
-              <input
-                value={f.item}
-                onChange={(e) => setF({ ...f, item: e.target.value })}
-              />
+              <input required value={f.item} onChange={(e) => setF({ ...f, item: e.target.value })} />
             </Field>
             <Field label="Quantity">
-              <input
-                type="number"
-                min="1"
-                value={f.quantity}
-                onChange={(e) => setF({ ...f, quantity: e.target.value })}
-              />
+              <input required type="number" min="1" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} />
             </Field>
             <Field label="Unit">
-              <select
-                value={f.unit}
-                onChange={(e) => setF({ ...f, unit: e.target.value })}
-              >
-                <option>kg</option>
-                <option>L</option>
-                <option>packs</option>
+              <select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+                <option>kg</option><option>L</option><option>packs</option>
               </select>
             </Field>
             <Field label="Need by">
-              <input
-                type="date"
-                value={f.deadline}
-                onChange={(e) => setF({ ...f, deadline: e.target.value })}
-              />
+              <input required type="date" value={f.deadline} onChange={(e) => setF({ ...f, deadline: e.target.value })} />
             </Field>
           </div>
-          <button className="button lime">
-            Publish demand signal <ArrowRight />
-          </button>
+          <button className="button lime">Publish demand signal <ArrowRight /></button>
         </form>
       )}
       <section className="owned-groups">
-        <PanelHead
-          title="Live community signals"
-          text="Group buys stored in this project"
-          side={`${groups.length} TOTAL`}
-        />
+        <PanelHead title="Live community signals" text="Group buys stored in this project" side={`${groups.length} TOTAL`} />
         {groups.length ? (
           <div className="data-table">
             {groups.map((g) => (
               <div className="data-row" key={g.id}>
-                <span>
-                  <b>{g.item}</b>
-                  <small>{g.region}</small>
-                </span>
-                <span>
-                  {g.quantity} {g.unit}
-                </span>
+                <span><b>{g.item}</b><small>{g.region}</small></span>
+                <span>{g.quantity} {g.unit}</span>
                 <span>{g.memberIds?.length || 1} members</span>
                 <span className="chip soft">{g.status || "open"}</span>
                 <span>{g.deadline}</span>
-                <button
-                  className="button ghost small"
-                  disabled={
-                    g.ownerId === user.uid || g.memberIds?.includes(user.uid)
-                  }
-                  onClick={() => join(g)}
-                >
-                  {g.ownerId === user.uid
-                    ? "Your group"
-                    : g.memberIds?.includes(user.uid)
-                      ? "Joined"
-                      : "Join group"}
+                <button className="button ghost small" disabled={g.ownerId === user.uid || g.memberIds?.includes(user.uid)} onClick={() => join(g)}>
+                  {g.ownerId === user.uid ? "Your group" : g.memberIds?.includes(user.uid) ? "Joined" : "Join group"}
                 </button>
               </div>
             ))}
           </div>
         ) : (
-          <Empty
-            icon={UsersRound}
-            title="No live group buys yet"
-            text="Start the first demand signal."
-          />
+          <Empty icon={UsersRound} title="No live group buys yet" text="Start the first demand signal." />
         )}
       </section>
-    </main>
-  );
-}
-
-function Demand({ profile, items, go }) {
-  const plans = [
-    ["Fresh produce", Leaf, "4 days", 82],
-    ["Packaging", Box, "9 days", 61],
-    ["Cooking oil", Package, "14 days", 38],
-  ];
-  return (
-    <main className="workspace-page">
-      <PageHead
-        title="Demand plan"
-        text={`A practical restock view for ${profile?.category || "your business"}, using profile signals and nearby availability.`}
-      />
-      <div className="forecast-board">
-        {plans.map(([name, Icon, days, c]) => (
-          <article key={name}>
-            <Icon />
-            <span>RESTOCK WINDOW</span>
-            <h2>{name}</h2>
-            <b>{days}</b>
-            <Progress value={c} />
-            <small>{c}% illustrative confidence</small>
-            <button className="button ghost" onClick={() => go("market")}>
-              Find available supply <ArrowRight />
-            </button>
-          </article>
-        ))}
-      </div>
-      <div className="method-note">
-        <ShieldCheck />
-        <div>
-          <b>How this plan works</b>
-          <p>
-            This prototype uses your profile and exchange inventory. It does not
-            yet train on historical purchasing data.
-          </p>
-        </div>
-        <span>{items.length} inventory signals</span>
-      </div>
     </main>
   );
 }
@@ -1573,10 +1541,13 @@ function ListingCard({ item, index, action, publicMode, owner = false }) {
     </article>
   );
 }
-function Sell({ user, profile, ping, go }) {
+function Sell({ user, profile, ping, go, categories }) {
+  const cats = useCats(),
+    priceRecords = usePriceRecords();
   const [f, setF] = useState({
       name: "",
-      category: "Food surplus",
+      category: cats[0],
+      condition: "new",
       quantity: "",
       unit: "kg",
       location: normalizeRegion(profile?.region) || "W.P. Kuala Lumpur",
@@ -1602,7 +1573,7 @@ function Sell({ user, profile, ping, go }) {
     setAnalysis(null);
     setAnalysing(true);
     try {
-      const result = await analyseListingImage(file);
+      const result = await analyseListingImage(file, cats);
       setAnalysis(result);
       setF((current) => ({
         ...current,
@@ -1620,6 +1591,11 @@ function Sell({ user, profile, ping, go }) {
       setAnalysing(false);
     }
   }
+  const priced = categories.some((c) => c.name === f.category && c.priceModel),
+    suggestion = useMemo(
+      () => (priced ? suggestPrice(priceRecords, f) : null),
+      [priced, priceRecords, f.category, f.unit, f.condition, f.quantity],
+    );
   async function submit(e) {
     e.preventDefault();
     setSaving(true);
@@ -1678,8 +1654,18 @@ function Sell({ user, profile, ping, go }) {
               value={f.category}
               onChange={(e) => setF({ ...f, category: e.target.value })}
             >
-              {cats.slice(1).map((x) => (
+              {cats.map((x) => (
                 <option key={x}>{x}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Condition">
+            <select
+              value={f.condition}
+              onChange={(e) => setF({ ...f, condition: e.target.value })}
+            >
+              {CONDITIONS.map((c) => (
+                <option key={c} value={c}>{conditionLabel[c]}</option>
               ))}
             </select>
           </Field>
@@ -1698,10 +1684,9 @@ function Sell({ user, profile, ping, go }) {
                 value={f.unit}
                 onChange={(e) => setF({ ...f, unit: e.target.value })}
               >
-                <option>kg</option>
-                <option>L</option>
-                <option>packs</option>
-                <option>units</option>
+                {units.map((u) => (
+                  <option key={u}>{u}</option>
+                ))}
               </select>
             </Field>
           </div>
@@ -1725,6 +1710,40 @@ function Sell({ user, profile, ping, go }) {
               onChange={(e) => setF({ ...f, price: e.target.value })}
             />
           </Field>
+          {priced && (
+            <div className="ai-note" aria-live="polite">
+              <Sparkles />
+              <div>
+                {suggestion ? (
+                  <>
+                    <b>
+                      Suggested RM {suggestion.low.toFixed(2)}–{suggestion.high.toFixed(2)} per {f.unit}
+                    </b>
+                    <small>
+                      Estimate RM {suggestion.price.toFixed(2)} from {suggestion.n} price records; typical
+                      error (MAE) RM {suggestion.mae.toFixed(2)}. You can still set your own price.
+                    </small>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => setF({ ...f, price: suggestion.price })}
+                    >
+                      Use suggestion
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <b>Price suggestion</b>
+                    <small>
+                      {Number(f.quantity) > 0
+                        ? `Not enough price records yet for ${f.category} sold in ${f.unit} (needs ${MIN_RECORDS}).`
+                        : "Enter a quantity to get a suggested price."}
+                    </small>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </section>
         <aside className="listing-photo-panel">
           <b>Listing photo</b>
@@ -1897,7 +1916,8 @@ function MyListings({ user, ping, go }) {
     [loadingListings, setLoadingListings] = useState(true),
     [sales, setSales] = useState([]),
     [loadingSales, setLoadingSales] = useState(true),
-    [removing, setRemoving] = useState("");
+    [removing, setRemoving] = useState(""),
+    [editing, setEditing] = useState(null);
   useEffect(() => {
     const stopListings = onSnapshot(
         query(collection(db, "listings"), where("sellerId", "==", user.uid)),
@@ -1958,6 +1978,32 @@ function MyListings({ user, ping, go }) {
       ? new Intl.DateTimeFormat("en-MY", { dateStyle: "medium" }).format(date)
       : "Date unavailable";
   };
+  async function saveEdit(e, listing) {
+    e.preventDefault();
+    const sold = listing.quantity - (listing.remainingQuantity ?? listing.quantity),
+      quantity = Number(editing.quantity);
+    if (!(quantity > sold)) {
+      ping(`Quantity must be more than the ${sold} ${listing.unit} already reserved.`);
+      return;
+    }
+    setRemoving(listing.id);
+    try {
+      await updateDoc(doc(db, "listings", listing.id), {
+        name: editing.name.trim(),
+        condition: editing.condition,
+        price: Number(editing.price),
+        quantity,
+        remainingQuantity: quantity - sold,
+        updatedAt: serverTimestamp(),
+      });
+      setEditing(null);
+      ping("Listing updated.");
+    } catch {
+      ping("This listing could not be updated.");
+    } finally {
+      setRemoving("");
+    }
+  }
   async function removeListing(listing) {
     if (!window.confirm(`Delete “${listing.name}”? This cannot be undone.`))
       return;
@@ -2032,14 +2078,79 @@ function MyListings({ user, ping, go }) {
                     <small>Order value</small>
                     <b>{result.total ? money(result.total) : "RM 0"}</b>
                   </span>
+                  {listing.status === "available" && (
+                    <button
+                      className="text-link"
+                      type="button"
+                      disabled={removing === listing.id}
+                      onClick={() =>
+                        setEditing(
+                          editing?.id === listing.id
+                            ? null
+                            : {
+                                id: listing.id,
+                                name: listing.name,
+                                condition: listing.condition || "new",
+                                price: listing.price,
+                                quantity: listing.quantity,
+                              },
+                        )
+                      }
+                    >
+                      {editing?.id === listing.id ? "Cancel edit" : "Edit"}
+                    </button>
+                  )}
                   <button
                     className="text-danger"
                     type="button"
                     disabled={removing === listing.id}
                     onClick={() => removeListing(listing)}
                   >
-                    {removing === listing.id ? "Deleting…" : "Delete listing"}
+                    {removing === listing.id ? "Saving…" : "Delete listing"}
                   </button>
+                  {editing?.id === listing.id && (
+                    <form className="listing-edit form-grid two" onSubmit={(e) => saveEdit(e, listing)}>
+                      <Field label="Name">
+                        <input
+                          required
+                          value={editing.name}
+                          onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                        />
+                      </Field>
+                      <Field label="Condition">
+                        <select
+                          value={editing.condition}
+                          onChange={(e) => setEditing({ ...editing, condition: e.target.value })}
+                        >
+                          {CONDITIONS.map((c) => (
+                            <option key={c} value={c}>{conditionLabel[c]}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label={`Total quantity (${listing.unit})`}>
+                        <input
+                          required
+                          type="number"
+                          min="1"
+                          value={editing.quantity}
+                          onChange={(e) => setEditing({ ...editing, quantity: e.target.value })}
+                        />
+                      </Field>
+                      <Field label={`Price per ${listing.unit} (RM)`}>
+                        <input
+                          required
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={editing.price}
+                          onChange={(e) => setEditing({ ...editing, price: e.target.value })}
+                        />
+                      </Field>
+                      <button className="button ink small" disabled={removing === listing.id}>
+                        Save changes
+                      </button>
+                    </form>
+                  )}
                 </article>
               );
             })}
@@ -2122,11 +2233,14 @@ function Reserve({ item, user, profile, ping, close }) {
         )
           throw Error("quantity");
         const remainingQuantity = liveAvailable - +quantity;
+        const orderRef = doc(collection(db, "orders"));
+        // Rules only allow a stock drop that names this new order.
         t.update(ref, {
           remainingQuantity,
           status: remainingQuantity ? "available" : "sold",
+          lastOrderId: orderRef.id,
         });
-        t.set(doc(collection(db, "orders")), {
+        t.set(orderRef, {
           listingId: item.id,
           itemName: live.name,
           buyerId: user.uid,
@@ -2230,6 +2344,586 @@ function Reserve({ item, user, profile, ping, close }) {
   );
 }
 
+function Admin({ user, categories, ping }) {
+  const [tab, setTab] = useState("Users"),
+    [users, setUsers] = useState([]),
+    [listings, setListings] = useState([]),
+    [orders, setOrders] = useState([]),
+    [busy, setBusy] = useState(""),
+    [newCat, setNewCat] = useState(""),
+    priceRecords = usePriceRecords(),
+    [rec, setRec] = useState({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" });
+  const models = useMemo(() => buildModels(priceRecords), [priceRecords]),
+    pricedCats = categories.filter((c) => c.priceModel).map((c) => c.name);
+  useEffect(() => {
+    const keep = (set) => (s) => set(s.docs.map((d) => ({ id: d.id, ...d.data() })));
+    const stops = [
+      onSnapshot(collection(db, "users"), keep(setUsers), () => setUsers([])),
+      onSnapshot(collection(db, "listings"), keep(setListings), () => setListings([])),
+      onSnapshot(collection(db, "orders"), keep(setOrders), () => setOrders([])),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, []);
+  async function run(id, action, done, failed) {
+    setBusy(id);
+    try {
+      await action();
+      ping(done);
+    } catch {
+      ping(failed);
+    } finally {
+      setBusy("");
+    }
+  }
+  const roleOf = (u) => u.role || "user",
+    statusOf = (u) => u.status || "active",
+    sellerIds = new Set(listings.map((l) => l.sellerId)),
+    buyerIds = new Set(orders.map((o) => o.buyerId));
+  const setUser = (u, change, done) =>
+    run(
+      u.id,
+      () => updateDoc(doc(db, "users", u.id), { ...change, updatedAt: serverTimestamp() }),
+      done,
+      "That change could not be saved.",
+    );
+  const setCategory = (c, change, done) =>
+    run(
+      c.id,
+      () => updateDoc(doc(db, "categories", c.id), change),
+      done,
+      "The category could not be updated.",
+    );
+  function addCategory(e) {
+    e.preventDefault();
+    const name = newCat.trim();
+    if (!name) return;
+    if (categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+      ping("That category already exists.");
+      return;
+    }
+    run(
+      "new-cat",
+      async () => {
+        await addDoc(collection(db, "categories"), { name, active: true, priceModel: false });
+        setNewCat("");
+      },
+      `Category "${name}" added.`,
+      "The category could not be added.",
+    );
+  }
+  const addDefaults = () =>
+    run(
+      "defaults",
+      () =>
+        Promise.all(
+          defaultCats.map((name) =>
+            addDoc(collection(db, "categories"), {
+              name,
+              active: true,
+              // Proposal: price suggestions for packaging, raw material and scrap.
+              priceModel: ["Packaging", "Raw material", "Industrial waste"].includes(name),
+            }),
+          ),
+        ),
+      "Default categories added.",
+      "The default categories could not be added.",
+    );
+  function saveRecord(e) {
+    e.preventDefault();
+    const { id, ...fields } = rec,
+      data = {
+        category: fields.category || pricedCats[0] || categories[0]?.name || "",
+        unit: fields.unit,
+        condition: fields.condition,
+        quantity: Number(fields.quantity),
+        pricePerUnit: Number(fields.pricePerUnit),
+        source: fields.source.trim(),
+        createdAt: fields.createdAt || serverTimestamp(),
+      };
+    run(
+      "record",
+      async () => {
+        await (id ? setDoc(doc(db, "priceRecords", id), data) : addDoc(collection(db, "priceRecords"), data));
+        setRec({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" });
+      },
+      id ? "Price record updated." : "Price record added.",
+      "The price record could not be saved.",
+    );
+  }
+  function exportCsv() {
+    const cols = ["category", "unit", "condition", "quantity", "pricePerUnit", "source"],
+      cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`,
+      csv = [cols.join(","), ...priceRecords.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\n"),
+      a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "price_records.csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  function renameCategory(c) {
+    const name = prompt("New category name", c.name)?.trim();
+    if (!name || name === c.name) return;
+    setCategory(c, { name }, "Category renamed.");
+  }
+  return (
+    <main className="workspace-page">
+      <PageHead title="Admin" text="Manage users, listings and material categories." />
+      <div className="filters workspace-filters" role="tablist" aria-label="Admin sections">
+        {["Users", "Listings", "Categories", "Price data"].map((x) => (
+          <button
+            key={x}
+            role="tab"
+            aria-selected={tab === x}
+            className={tab === x ? "active" : ""}
+            onClick={() => setTab(x)}
+          >
+            {x}
+          </button>
+        ))}
+      </div>
+      {tab === "Users" && (
+        <>
+          <section className="sales-summary" aria-label="Users by role and status">
+            <article>
+              <span>Users</span>
+              <strong>{users.length}</strong>
+              <small>
+                {users.filter((u) => roleOf(u) === "admin").length} admin ·{" "}
+                {users.filter((u) => roleOf(u) === "user").length} user
+              </small>
+            </article>
+            <article>
+              <span>Status</span>
+              <strong>{users.filter((u) => statusOf(u) === "active").length} active</strong>
+              <small>{users.filter((u) => statusOf(u) === "deactivated").length} deactivated</small>
+            </article>
+            <article>
+              <span>Acting as</span>
+              <strong>{sellerIds.size} sellers</strong>
+              <small>{buyerIds.size} buyers (users with a listing / an order)</small>
+            </article>
+          </section>
+          <section className="seller-orders">
+            <PanelHead
+              title="All users"
+              text="Grant or remove admin access, and deactivate accounts."
+              side={`${users.length} USERS`}
+            />
+            <div className="seller-order-table-wrap">
+              <table className="seller-order-table">
+                <thead>
+                  <tr>
+                    <th scope="col">User</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Activity</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        <b>{u.businessName || u.name || "Unnamed"}</b>
+                        <br />
+                        <small>{u.email}</small>
+                      </td>
+                      <td>{roleOf(u)}</td>
+                      <td>{statusOf(u)}</td>
+                      <td>
+                        {[sellerIds.has(u.id) && "seller", buyerIds.has(u.id) && "buyer"]
+                          .filter(Boolean)
+                          .join(", ") || "-"}
+                      </td>
+                      <td>
+                        {u.id === user.uid ? (
+                          <small>You</small>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="text-link"
+                              disabled={busy === u.id}
+                              onClick={() =>
+                                roleOf(u) === "admin"
+                                  ? setUser(u, { role: "user" }, "Admin access removed.")
+                                  : setUser(u, { role: "admin" }, "User is now an admin.")
+                              }
+                            >
+                              {roleOf(u) === "admin" ? "Remove admin" : "Make admin"}
+                            </button>{" "}
+                            <button
+                              type="button"
+                              className="text-danger"
+                              disabled={busy === u.id}
+                              onClick={() =>
+                                statusOf(u) === "active"
+                                  ? confirm(`Deactivate ${u.businessName || u.name || u.email}?`) &&
+                                    setUser(u, { status: "deactivated" }, "Account deactivated.")
+                                  : setUser(u, { status: "active" }, "Account reactivated.")
+                              }
+                            >
+                              {statusOf(u) === "active" ? "Deactivate" : "Reactivate"}
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+      {tab === "Listings" && (
+        <section className="seller-orders">
+          <PanelHead
+            title="All listings"
+            text="Remove listings that break the marketplace rules."
+            side={`${listings.length} LISTINGS`}
+          />
+          <div className="seller-order-table-wrap">
+            <table className="seller-order-table" aria-label="Stock level per category">
+              <thead>
+                <tr>
+                  <th scope="col">Category</th>
+                  <th scope="col">Live listings</th>
+                  <th scope="col">Stock available</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(
+                  listings
+                    .filter((l) => l.status === "available")
+                    .reduce((acc, l) => {
+                      const key = l.category || "Uncategorised";
+                      acc[key] ||= { count: 0, stock: {} };
+                      acc[key].count++;
+                      acc[key].stock[l.unit] = (acc[key].stock[l.unit] || 0) + Number(l.remainingQuantity ?? l.quantity ?? 0);
+                      return acc;
+                    }, {}),
+                )
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([category, v]) => (
+                    <tr key={category}>
+                      <td><b>{category}</b></td>
+                      <td>{v.count}</td>
+                      <td>{Object.entries(v.stock).map(([u, q]) => `${q} ${u}`).join(", ")}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          {listings.length ? (
+            <div className="seller-order-table-wrap">
+              <table className="seller-order-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Item</th>
+                    <th scope="col">Seller</th>
+                    <th scope="col">Category</th>
+                    <th scope="col">Stock</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listings.map((l) => (
+                    <tr key={l.id}>
+                      <td><b>{l.name}</b></td>
+                      <td>{l.business}</td>
+                      <td>{l.category}</td>
+                      <td>{l.remainingQuantity ?? l.quantity} {l.unit}</td>
+                      <td>{l.status}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="text-danger"
+                          disabled={busy === l.id}
+                          onClick={() =>
+                            confirm(`Remove "${l.name}" by ${l.business}? This cannot be undone.`) &&
+                            run(
+                              l.id,
+                              () => deleteDoc(doc(db, "listings", l.id)),
+                              "Listing removed.",
+                              "The listing could not be removed.",
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty icon={Package} title="No listings" text="Listings from every business appear here." />
+          )}
+        </section>
+      )}
+      {tab === "Price data" && (
+        <section className="seller-orders">
+          <PanelHead
+            title="Price model"
+            text={`One model per category and unit. MAE is the leave-one-out mean absolute error; a group needs ${MIN_RECORDS} records.`}
+            side={`${priceRecords.length} RECORDS`}
+          />
+          <div className="seller-order-table-wrap">
+            <table className="seller-order-table" aria-label="Price model accuracy">
+              <thead>
+                <tr>
+                  <th scope="col">Category</th>
+                  <th scope="col">Unit</th>
+                  <th scope="col">Records</th>
+                  <th scope="col">MAE (RM)</th>
+                  <th scope="col">Coefficients</th>
+                </tr>
+              </thead>
+              <tbody>
+                {models.map((m) => (
+                  <tr key={`${m.category}|${m.unit}`}>
+                    <td><b>{m.category}</b></td>
+                    <td>{m.unit}</td>
+                    <td>{m.n}</td>
+                    <td>{m.mae == null ? `needs ${Math.max(0, MIN_RECORDS - m.n)} more` : m.mae.toFixed(3)}</td>
+                    <td>
+                      <small>
+                        {m.model
+                          ? m.model.cols
+                              .map((j, i) => `${["intercept", "used", "damaged", "ln(qty)"][j]} ${m.model.coef[i].toFixed(3)}`)
+                              .join(" · ")
+                          : "-"}
+                      </small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PanelHead
+            title={rec.id ? "Edit price record" : "Add price record"}
+            text="Use real prices from public listings or supplier quotes, and note the source."
+          />
+          <form className="form-grid two" onSubmit={saveRecord}>
+            <Field label="Category">
+              <select
+                value={rec.category || pricedCats[0] || categories[0]?.name || ""}
+                onChange={(e) => setRec({ ...rec, category: e.target.value })}
+              >
+                {(pricedCats.length ? pricedCats : categories.map((c) => c.name)).map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Unit">
+              <select value={rec.unit} onChange={(e) => setRec({ ...rec, unit: e.target.value })}>
+                {units.map((u) => (
+                  <option key={u}>{u}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Condition">
+              <select value={rec.condition} onChange={(e) => setRec({ ...rec, condition: e.target.value })}>
+                {CONDITIONS.map((c) => (
+                  <option key={c} value={c}>{conditionLabel[c]}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Quantity">
+              <input required type="number" min="0.01" step="any" value={rec.quantity} onChange={(e) => setRec({ ...rec, quantity: e.target.value })} />
+            </Field>
+            <Field label="Price per unit (RM)">
+              <input required type="number" min="0" step="0.01" value={rec.pricePerUnit} onChange={(e) => setRec({ ...rec, pricePerUnit: e.target.value })} />
+            </Field>
+            <Field label="Source">
+              <input value={rec.source} onChange={(e) => setRec({ ...rec, source: e.target.value })} placeholder="e.g. public listing, supplier quote" />
+            </Field>
+            <button className="button ink small" disabled={busy === "record" || !categories.length}>
+              {rec.id ? "Save record" : "Add record"}
+            </button>
+            {rec.id && (
+              <button type="button" className="text-link" onClick={() => setRec({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" })}>
+                Cancel edit
+              </button>
+            )}
+          </form>
+          {!categories.length && <small>Save categories first (Categories tab).</small>}
+          <PanelHead
+            title="Price records"
+            text="Training data for the price suggestion."
+            side={
+              <button type="button" className="text-link" onClick={exportCsv} disabled={!priceRecords.length}>
+                Export CSV
+              </button>
+            }
+          />
+          {priceRecords.length ? (
+            <div className="seller-order-table-wrap">
+              <table className="seller-order-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Category</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Condition</th>
+                    <th scope="col">Quantity</th>
+                    <th scope="col">RM / unit</th>
+                    <th scope="col">Source</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...priceRecords]
+                    .sort((a, b) => `${a.category}${a.unit}`.localeCompare(`${b.category}${b.unit}`) || a.quantity - b.quantity)
+                    .map((r) => (
+                      <tr key={r.id}>
+                        <td>{r.category}</td>
+                        <td>{r.unit}</td>
+                        <td>{conditionLabel[r.condition] || r.condition}</td>
+                        <td>{r.quantity}</td>
+                        <td>{Number(r.pricePerUnit).toFixed(2)}</td>
+                        <td><small>{r.source || "-"}</small></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => setRec({ ...r, quantity: String(r.quantity), pricePerUnit: String(r.pricePerUnit), source: r.source || "" })}
+                          >
+                            Edit
+                          </button>{" "}
+                          <button
+                            type="button"
+                            className="text-danger"
+                            disabled={busy === r.id}
+                            onClick={() =>
+                              confirm("Delete this price record?") &&
+                              run(r.id, () => deleteDoc(doc(db, "priceRecords", r.id)), "Price record deleted.", "The price record could not be deleted.")
+                            }
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty icon={CircleDollarSign} title="No price records yet" text="Add at least five records per category and unit to turn on price suggestions." />
+          )}
+        </section>
+      )}
+      {tab === "Categories" && (
+        <section className="seller-orders">
+          <PanelHead
+            title="Material categories"
+            text="Sellers pick from active categories. Price suggestions apply to categories marked for the price model."
+            side={`${categories.length} CATEGORIES`}
+          />
+          <form className="form-grid two" onSubmit={addCategory}>
+            <Field label="New category">
+              <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="e.g. Scrap metal" />
+            </Field>
+            <button className="button ink small" disabled={busy === "new-cat" || !newCat.trim()}>
+              <Plus /> Add category
+            </button>
+          </form>
+          {categories.length ? (
+            <div className="seller-order-table-wrap">
+              <table className="seller-order-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Listings</th>
+                    <th scope="col">Active</th>
+                    <th scope="col">Price model</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...categories]
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((c) => {
+                      const used = listings.filter((l) => l.category === c.name).length;
+                      return (
+                        <tr key={c.id}>
+                          <td><b>{c.name}</b></td>
+                          <td>{used}</td>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`${c.name} active`}
+                              checked={c.active !== false}
+                              disabled={busy === c.id}
+                              onChange={(e) => setCategory(c, { active: e.target.checked }, "Category updated.")}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`${c.name} uses price model`}
+                              checked={!!c.priceModel}
+                              disabled={busy === c.id}
+                              onChange={(e) => setCategory(c, { priceModel: e.target.checked }, "Category updated.")}
+                            />
+                          </td>
+                          <td>
+                            {used ? (
+                              <small>In use: untick Active instead</small>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="text-link"
+                                  disabled={busy === c.id}
+                                  onClick={() => renameCategory(c)}
+                                >
+                                  Rename
+                                </button>{" "}
+                                <button
+                                  type="button"
+                                  className="text-danger"
+                                  disabled={busy === c.id}
+                                  onClick={() =>
+                                    confirm(`Delete category "${c.name}"?`) &&
+                                    run(
+                                      c.id,
+                                      () => deleteDoc(doc(db, "categories", c.id)),
+                                      "Category deleted.",
+                                      "The category could not be deleted.",
+                                    )
+                                  }
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <>
+              <Empty
+                icon={Boxes}
+                title="No categories saved yet"
+                text="The app is using the built-in list. Save it here to start managing categories."
+              />
+              <button className="button ink small" disabled={busy === "defaults"} onClick={addDefaults}>
+                Add default categories
+              </button>
+            </>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
 const SectionTitle = ({ title, text, side }) => (
   <div className="section-title">
     <div>
@@ -2250,7 +2944,7 @@ const PanelHead = ({ title, text, side }) => (
 );
 const Filters = ({ value, set, workspace = false }) => (
   <div className={`filters ${workspace ? "workspace-filters" : ""}`}>
-    {cats.map((x) => (
+    {["All", ...useCats()].map((x) => (
       <button
         className={value === x ? "active" : ""}
         onClick={() => set(x)}
@@ -2348,37 +3042,6 @@ function Drawer({ title, sub, close, children }) {
         </header>
         {children}
       </aside>
-    </div>
-  );
-}
-function Notifications({ region, close }) {
-  return (
-    <div
-      className="notifications"
-      role="region"
-      aria-label="Illustrative network signals"
-    >
-      <header>
-        <h2>Network signals</h2>
-        <button
-          aria-label="Close network signals"
-          className="icon-btn"
-          onClick={close}
-        >
-          <X />
-        </button>
-      </header>
-      {[
-        ["NEW NEARBY", `80 kg tomatoes near ${region}`],
-        ["GROUP BUY", "Cooking oil pool reached minimum"],
-        ["DEMAND PLAN", "Fresh produce restock window"],
-      ].map((x) => (
-        <div key={x[0]}>
-          <span>{x[0]}</span>
-          <b>{x[1]}</b>
-          <small>Illustrative signal</small>
-        </div>
-      ))}
     </div>
   );
 }

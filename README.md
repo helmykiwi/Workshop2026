@@ -1,8 +1,8 @@
 # Workshop2026 — FoodLink
 
-Waste2Wealth AI marketplace for Malaysian SMEs. Businesses list surplus stock, by-products, near-expiry goods, or industrial waste; FoodLink ranks nearby matches and tracks circular-economy impact.
+FoodLink is a circular-supply marketplace for Malaysian SMEs. Businesses list surplus stock, discover nearby supply, reserve items, join group buys, and review transactions.
 
-Live demo: https://workshop2026-foodlink.web.app/
+Live site: https://workshop2026-foodlink.web.app/
 
 ## Run locally
 
@@ -11,10 +11,24 @@ npm install
 npm run dev
 ```
 
+`npm run dev` uses the FoodLink Firebase project. For local-only development, the Firebase emulator setup keeps data separate from live users:
+
+```bash
+npm run emulators   # Auth, Firestore and Storage at 127.0.0.1
+npm run seed:emu    # local test users and records
+npm run dev:emu     # app connected to the local emulators
+```
+
+## Admin dashboard
+
+The Admin page lets administrators manage user roles and access, remove listings, review stock by category, manage material categories, and maintain price records. A price suggestion is enabled only after the category and unit have enough real price records; it is a simple regression estimate, not an AI prediction.
+
+To appoint the first administrator, use a trusted Firebase service account and run `node scripts/make-admin.mjs <existing-account-email>`. This only updates the matching FoodLink profile's role and status. After that, admins can grant or remove admin access in the dashboard.
+
 ## Firebase
 
 - Project: `workshop2026-foodlink` (display name: `Workshop2026`)
-- Firestore stores user-created surplus listings.
-- Hosting serves the production Vite build.
+- Firestore stores profiles, listings, orders, group buys, categories, and price records.
+- Hosting serves the production Vite build; App Check remains enabled for the live app.
 
-Deploy with `npm run build && firebase deploy`.
+Deploy to FoodLink explicitly with `npm run build && npx firebase deploy --project workshop2026-foodlink --only hosting,firestore`.
