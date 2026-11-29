@@ -25,7 +25,25 @@ service cloud.firestore {
         && request.resource.data.status == 'available'
         && request.resource.data.quantity > 0
         && request.resource.data.remainingQuantity == request.resource.data.quantity
-        && request.resource.data.price >= 0;
+        && request.resource.data.price >= 0
+        && request.resource.data.get('condition', 'new') in ['new', 'used', 'damaged'];
+      // The owner may edit name, condition, price and quantity of a live listing.
+      // remainingQuantity moves with quantity, so the amount already sold never changes.
+      allow update: if isActive()
+        && resource.data.sellerId == request.auth.uid
+        && resource.data.status == 'available'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'condition', 'price', 'quantity', 'remainingQuantity', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.get('condition', 'new') in ['new', 'used', 'damaged']
+        && request.resource.data.price is number
+        && request.resource.data.price >= 0
+        && request.resource.data.quantity is number
+        && request.resource.data.remainingQuantity
+          == resource.data.remainingQuantity + (request.resource.data.quantity - resource.data.quantity)
+        && request.resource.data.remainingQuantity > 0;
+      // A buyer's reservation lowers the stock.
       allow update: if request.auth != null
         && resource.data.status == 'available'
         && request.resource.data.remainingQuantity >= 0
@@ -57,6 +75,20 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'status', 'updatedAt'])
           && request.resource.data.get('role', 'user') in ['user', 'admin']
           && request.resource.data.get('status', 'active') in ['active', 'deactivated']));
+    }
+    // Price records train the price suggestion model (src/pricing.js).
+    match /priceRecords/{recordId} {
+      allow read: if request.auth != null;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['category', 'unit', 'condition', 'quantity', 'pricePerUnit', 'source', 'createdAt'])
+        && request.resource.data.category is string
+        && request.resource.data.unit is string
+        && request.resource.data.condition in ['new', 'used', 'damaged']
+        && request.resource.data.quantity is number
+        && request.resource.data.quantity > 0
+        && request.resource.data.pricePerUnit is number
+        && request.resource.data.pricePerUnit >= 0;
+      allow delete: if isAdmin();
     }
     match /categories/{categoryId} {
       allow read: if true;
