@@ -901,6 +901,9 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
     [menu, setMenu] = useState(false),
     [panel, setPanel] = useState(),
     [picked, setPicked] = useState();
+  // Admins run the platform and do not trade: they only get Admin, Browse (view only) and Profile.
+  const isAdmin = profile?.role === "admin",
+    current = isAdmin && !["admin", "market", "profile"].includes(view) ? "admin" : view;
   const go = (v) => {
     setView(v);
     setMenu(false);
@@ -917,12 +920,12 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
           <X />
         </button>
         <nav>
-          {(profile?.role === "admin"
-            ? [...nav, ["Admin", "admin", ShieldCheck]]
+          {(isAdmin
+            ? [["Admin", "admin", ShieldCheck], ["Browse", "market", Store]]
             : nav
           ).map(([label, id, Icon]) => (
             <button
-              className={view === id ? "active" : ""}
+              className={current === id ? "active" : ""}
               onClick={() => go(id)}
               key={id}
             >
@@ -959,9 +962,11 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
           </button>
           <div />
           <section>
-            <button className="button ink small" onClick={() => go("sell")}>
-              <Plus /> List surplus
-            </button>
+            {!isAdmin && (
+              <button className="button ink small" onClick={() => go("sell")}>
+                <Plus /> List surplus
+              </button>
+            )}
             <button
               aria-label="Open business profile"
               className="avatar-button"
@@ -972,10 +977,10 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
           </section>
         </header>
         {market.error && <div className="workspace-notice">{market.error}</div>}
-        {view === "home" && (
+        {current === "home" && (
           <Command {...{ user, profile, items: market.items, go, setPicked }} />
         )}
-        {view === "market" && (
+        {current === "market" && (
           <Exchange
             {...{
               user,
@@ -983,46 +988,56 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
               items: market.items,
               loading: market.loading,
               setPicked,
+              viewOnly: isAdmin,
             }}
           />
         )}
-        {view === "savings" && <Ledger user={user} />}
-        {view === "sell" && <Sell {...{ user, profile, ping, go, categories }} />}
-        {view === "my-listings" && <MyListings {...{ user, ping, go }} />}
-        {view === "admin" && profile?.role === "admin" && (
+        {current === "savings" && <Ledger user={user} />}
+        {current === "sell" && <Sell {...{ user, profile, ping, go, categories }} />}
+        {current === "my-listings" && <MyListings {...{ user, ping, go }} />}
+        {current === "admin" && isAdmin && (
           <Admin {...{ user, categories, ping }} />
         )}
-        {view === "profile" && (
+        {current === "profile" && (
           <Profile {...{ user, profile, setProfile, ping }} />
         )}
       </div>
       <nav className="mobile-tabbar" aria-label="Main navigation">
-        <button aria-current={view === "home" ? "page" : undefined} className={view === "home" ? "active" : ""} onClick={() => go("home")}>
-          <Home />
-          <span>Home</span>
-        </button>
-        <button aria-current={view === "market" ? "page" : undefined} className={view === "market" ? "active" : ""} onClick={() => go("market")}>
+        {isAdmin ? (
+          <button aria-current={current === "admin" ? "page" : undefined} className={current === "admin" ? "active" : ""} onClick={() => go("admin")}>
+            <ShieldCheck />
+            <span>Admin</span>
+          </button>
+        ) : (
+          <button aria-current={current === "home" ? "page" : undefined} className={current === "home" ? "active" : ""} onClick={() => go("home")}>
+            <Home />
+            <span>Home</span>
+          </button>
+        )}
+        <button aria-current={current === "market" ? "page" : undefined} className={current === "market" ? "active" : ""} onClick={() => go("market")}>
           <Store />
           <span>Browse</span>
         </button>
+        {!isAdmin && (<>
         <button
-          aria-current={view === "sell" ? "page" : undefined}
-          className={`list-tab ${view === "sell" ? "active" : ""}`}
+          aria-current={current === "sell" ? "page" : undefined}
+          className={`list-tab ${current === "sell" ? "active" : ""}`}
           onClick={() => go("sell")}
         >
           <Plus />
           <span>List</span>
         </button>
-        <button aria-current={view === "my-listings" ? "page" : undefined} className={view === "my-listings" ? "active" : ""} onClick={() => go("my-listings")}>
+        <button aria-current={current === "my-listings" ? "page" : undefined} className={current === "my-listings" ? "active" : ""} onClick={() => go("my-listings")}>
           <CircleDollarSign />
           <span>Sales</span>
         </button>
-        <button aria-current={view === "profile" ? "page" : undefined} className={view === "profile" ? "active" : ""} onClick={() => go("profile")}>
+        </>)}
+        <button aria-current={current === "profile" ? "page" : undefined} className={current === "profile" ? "active" : ""} onClick={() => go("profile")}>
           <UserRound />
           <span>Profile</span>
         </button>
       </nav>
-      {picked && (
+      {picked && !isAdmin && (
         <Drawer
           title="Reserve supply"
           sub="Review listing and match quality"
@@ -1108,7 +1123,7 @@ function Command({ profile, items, go, setPicked, user }) {
   );
 }
 
-function Exchange({ user, items, loading, setPicked }) {
+function Exchange({ user, items, loading, setPicked, viewOnly = false }) {
   const cats = useCats();
   const [q, setQ] = useState(""),
     [cat, setCat] = useState("All"),
@@ -1159,7 +1174,11 @@ function Exchange({ user, items, loading, setPicked }) {
     <main className="workspace-page">
       <PageHead
         title="Surplus near you"
-        text="Tap any item to see the seller, choose how much you need and reserve it."
+        text={
+          viewOnly
+            ? "View-only marketplace. Admin accounts cannot reserve listings."
+            : "Tap any item to see the seller, choose how much you need and reserve it."
+        }
         action={
           <div className="result-count">
             <b>{shown.length}</b>
@@ -1209,6 +1228,7 @@ function Exchange({ user, items, loading, setPicked }) {
               item={x}
               index={i}
               owner={x.sellerId === user?.uid}
+              publicMode={viewOnly}
               action={() => x.sellerId !== user?.uid && setPicked(x)}
             />
           ))}
