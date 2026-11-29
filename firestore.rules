@@ -20,7 +20,8 @@ service cloud.firestore {
     }
     match /listings/{listingId} {
       allow read: if true;
-      allow create: if isActive()
+      // Admins run the platform and do not trade.
+      allow create: if isActive() && !isAdmin()
         && request.resource.data.sellerId == request.auth.uid
         && request.resource.data.status == 'available'
         && request.resource.data.quantity > 0
@@ -102,7 +103,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     match /orders/{orderId} {
-      allow create: if isActive()
+      allow create: if isActive() && !isAdmin()
         && request.resource.data.buyerId == request.auth.uid
         && request.resource.data.sellerId != request.auth.uid
         && request.resource.data.status == 'confirmed'

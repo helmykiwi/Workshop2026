@@ -196,6 +196,21 @@ describe('SisaNiaga roles and admin', () => {
     await assertSucceeds(deleteDoc(doc(admin, 'listings', 'listing-1')));
   });
 
+  it('stops admins from listing or ordering', async () => {
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await assertFails(setDoc(doc(admin, 'listings', 'listing-admin'), { ...listing, sellerId: 'admin-1' }));
+    await assertFails(runTransaction(admin, async (transaction) => {
+      const listingRef = doc(admin, 'listings', 'listing-1');
+      const live = (await transaction.get(listingRef)).data();
+      transaction.update(listingRef, { status: 'available', remainingQuantity: live.remainingQuantity - 1, lastOrderId: 'admin-order' });
+      transaction.set(doc(admin, 'orders', 'admin-order'), {
+        listingId: 'listing-1', itemName: live.name, buyerId: 'admin-1', buyerName: 'Admin',
+        sellerId: live.sellerId, sellerName: live.business, quantity: 1, unit: live.unit,
+        unitPrice: live.price, total: live.price, status: 'confirmed', createdAt: serverTimestamp(),
+      });
+    }));
+  });
+
   it('lets only admins write categories', async () => {
     const category = { name: 'Packaging', active: true, priceModel: true };
     const user = environment.authenticatedContext('user-1').firestore();
