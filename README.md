@@ -32,3 +32,13 @@ To appoint the first administrator, use a trusted Firebase service account and r
 - Hosting serves the production Vite build; App Check remains enabled for the live app.
 
 Deploy to FoodLink explicitly with `npm run build && npx firebase deploy --project workshop2026-foodlink --only hosting,firestore`.
+
+## Orders and communication (phase one)
+
+**Orders** separates purchases and customer orders. Buyers can change confirmed quantities; either participant can cancel a confirmed order. Sellers mark collected orders completed. Stock updates happen atomically with order changes, and cancellation restores stock only once. Completed or cancelled orders cannot be reopened. If a listing was removed, cancellation preserves the order history without recreating inventory.
+
+**Map & messages** lets members publish, edit and remove a public pickup address and coordinates, view published OpenStreetMap pins, and send enquiries about available listings. Senders can edit messages; recipients mark them read; either participant can delete an enquiry for both participants. Published pickup details are public. Private messages are restricted to participants and administrators. Map tiles need internet access.
+
+User management and the existing admin dashboard remain available. Remaining inventory AI additions, opt-in buyer recommendations, saved reports and ESG reporting are kept for the next phase. This branch does not deploy Firebase services.
+
+Run `npm run build` and `npm run test:rules` before deployment. Firestore emulator tests require Java 21 or newer on PATH. Deploy Hosting and Firestore rules together after merging.
