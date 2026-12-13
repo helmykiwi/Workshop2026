@@ -64,6 +64,7 @@ import { auth, db, storage } from "./firebase";
 import { analyseListingImage, analyseSearchImage, recommendSupplies } from "./ai";
 import { buildModels, CONDITIONS, MIN_RECORDS, suggestPrice } from "./pricing";
 import "./styles.css";
+import { OrderDesk, Connections } from "./workshop-modules";
 
 // Used until an admin adds categories in Firestore (Admin > Categories).
 const defaultCats = [
@@ -139,7 +140,8 @@ const nav = [
   ["Browse", "market", Store],
   ["Sales", "my-listings", CircleDollarSign],
   ["Group buys", "group", UsersRound],
-  ["Transactions", "savings", CircleDollarSign],
+  ["Orders", "savings", CircleDollarSign],
+  ["Map & messages", "connections", MapPin],
 ];
 const money = (v) => {
   const amount = Number(v);
@@ -315,7 +317,7 @@ function App() {
   return (
     <CategoriesContext.Provider value={catNames}>
       {toast && <Toast text={toast} />}{" "}
-      {!authReady ? (
+      {!authReady || (user && !profile) ? (
         <main className="auth-loading" role="status" aria-live="polite">
           <Brand />
           <span>Preparing FoodLink…</span>
@@ -995,7 +997,8 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
           />
         )}
         {current === "group" && !isAdmin && <GroupBuys {...{ user, profile, ping }} />}
-        {current === "savings" && <Ledger user={user} />}
+        {current === "savings" && <OrderDesk {...{ user, ping }} />}
+        {current === "connections" && !isAdmin && <Connections {...{ user, profile, items: market.items, ping }} />}
         {current === "sell" && <Sell {...{ user, profile, ping, go, categories }} />}
         {current === "my-listings" && <MyListings {...{ user, ping, go }} />}
         {current === "admin" && isAdmin && (
@@ -1403,79 +1406,6 @@ function GroupBuys({ user, profile, ping }) {
           <Empty icon={UsersRound} title="No live group buys yet" text="Start the first demand signal." />
         )}
       </section>
-    </main>
-  );
-}
-
-function Ledger({ user }) {
-  const [orders, setOrders] = useState([]),
-    [loading, setLoading] = useState(true);
-  useEffect(
-    () =>
-      user
-        ? onSnapshot(
-            query(collection(db, "orders"), where("buyerId", "==", user.uid)),
-            (s) => {
-              setOrders(s.docs.map((d) => ({ id: d.id, ...d.data() })));
-              setLoading(false);
-            },
-            () => setLoading(false),
-          )
-        : undefined,
-    [user],
-  );
-  const spend = orders.reduce((n, o) => n + Number(o.total || 0), 0);
-  return (
-    <main className="workspace-page">
-      <PageHead
-        title="Transactions"
-        text="Review purchases and reservations linked to your account."
-      />
-      {loading ? (
-        <Loading />
-      ) : orders.length ? (
-        <>
-          <div className="metric-strip two">
-            <Metric
-              icon={CircleDollarSign}
-              label="Total value"
-              value={money(spend)}
-              note="Confirmed reservations"
-            />
-            <Metric
-              icon={Package}
-              label="Transactions"
-              value={orders.length}
-              note="Recorded in Firestore"
-            />
-          </div>
-          <div className="transaction-table">
-            <div className="data-row head">
-              <span>Item</span>
-              <span>Seller</span>
-              <span>Status</span>
-              <span>Total</span>
-            </div>
-            {orders.map((o) => (
-              <div className="data-row" key={o.id}>
-                <span>
-                  <b>{o.itemName}</b>
-                  <small>{o.listingId}</small>
-                </span>
-                <span>{o.sellerName}</span>
-                <span className="chip soft">{o.status}</span>
-                <b>{money(o.total)}</b>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <Empty
-          icon={CircleDollarSign}
-          title="No transactions yet"
-          text="Reserve a listing and it will appear here."
-        />
-      )}
     </main>
   );
 }
@@ -2255,7 +2185,7 @@ function Reserve({ item, user, profile, ping, close }) {
           createdAt: serverTimestamp(),
         });
       });
-      ping(`${quantity} ${item.unit} reserved and added to Transactions.`);
+      ping(`${quantity} ${item.unit} reserved and added to Orders.`);
       close();
     } catch (e) {
       ping(
