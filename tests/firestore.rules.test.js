@@ -14,7 +14,8 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, it, expect } from 'vitest';
+import { changeOrder } from '../src/workshop-data.js';
 
 let environment;
 
@@ -257,5 +258,155 @@ describe('FoodLink listing edit and price records', () => {
     await assertFails(setDoc(doc(admin, 'priceRecords', 'r3'), { ...record, quantity: 0 }));
     await assertSucceeds(getDoc(doc(user, 'priceRecords', 'r1')));
     await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), 'priceRecords', 'r1')));
+  });
+});
+
+describe("Workshop modules: orders, messages, locations and reports", () => {
+  beforeEach(() =>
+    environment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "listings", "listing-1"), {
+        ...listing,
+        remainingQuantity: 15,
+      });
+      await setDoc(doc(db, "orders", "order-1"), {
+        listingId: "listing-1",
+        itemName: listing.name,
+        buyerId: "buyer-1",
+        sellerId: "seller-1",
+        quantity: 5,
+        unitPrice: 40,
+        total: 200,
+        status: "confirmed",
+      });
+    }),
+  );
+  it("adjusts quantity atomically and restores stock once on cancellation", async () => {
+    const db = environment.authenticatedContext("buyer-1").firestore();
+    await assertSucceeds(changeOrder(db, "order-1", { quantity: 7 }));
+    expect(
+      (await getDoc(doc(db, "listings", "listing-1"))).data().remainingQuantity,
+    ).toBe(13);
+    await assertSucceeds(changeOrder(db, "order-1", { status: "cancelled" }));
+    expect(
+      (await getDoc(doc(db, "listings", "listing-1"))).data().remainingQuantity,
+    ).toBe(20);
+    await expect(
+      changeOrder(db, "order-1", { status: "cancelled" }),
+    ).rejects.toThrow("Only confirmed");
+    await assertFails(
+      updateDoc(doc(db, "listings", "listing-1"), {
+        remainingQuantity: 27,
+        lastAdjustmentId: "order-1",
+        lastAdjustmentAt: serverTimestamp(),
+      }),
+    );
+  });
+  it("rejects standalone quantity edits, overselling, unrelated actors and buyer completion", async () => {
+    const buyer = environment.authenticatedContext("buyer-1").firestore();
+    await assertFails(
+      updateDoc(doc(buyer, "orders", "order-1"), {
+        quantity: 6,
+        total: 240,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await expect(
+      changeOrder(buyer, "order-1", { quantity: 50 }),
+    ).rejects.toThrow("Not enough stock");
+    await assertFails(changeOrder(buyer, "order-1", { status: "completed" }));
+    const other = environment.authenticatedContext("other").firestore();
+    await assertFails(changeOrder(other, "order-1", { status: "cancelled" }));
+    const seller = environment.authenticatedContext("seller-1").firestore();
+    await assertFails(changeOrder(seller, "order-1", { quantity: 8 }));
+    await assertSucceeds(
+      changeOrder(seller, "order-1", { status: "completed" }),
+    );
+    await expect(
+      changeOrder(buyer, "order-1", { status: "cancelled" }),
+    ).rejects.toThrow("Only confirmed");
+  });
+  it("allows cancellation after a listing has been removed", async () => {
+    await environment.withSecurityRulesDisabled((c) =>
+      deleteDoc(doc(c.firestore(), "listings", "listing-1")),
+    );
+    await assertSucceeds(
+      changeOrder(
+        environment.authenticatedContext("buyer-1").firestore(),
+        "order-1",
+        { status: "cancelled" },
+      ),
+    );
+  });
+  it("protects enquiry participants and preserves message ownership", async () => {
+    const buyer = environment.authenticatedContext("buyer-1").firestore(),
+      seller = environment.authenticatedContext("seller-1").firestore(),
+      other = environment.authenticatedContext("other").firestore();
+    const message = {
+      listingId: "listing-1",
+      itemName: listing.name,
+      senderId: "buyer-1",
+      senderName: "Buyer",
+      recipientId: "seller-1",
+      text: "Can I collect tomorrow?",
+      read: false,
+      createdAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(doc(buyer, "enquiries", "e1"), message));
+    await assertFails(
+      setDoc(doc(buyer, "enquiries", "fake"), {
+        ...message,
+        recipientId: "other",
+      }),
+    );
+    await assertFails(getDoc(doc(other, "enquiries", "e1")));
+    await assertSucceeds(
+      updateDoc(doc(seller, "enquiries", "e1"), { read: true }),
+    );
+    await assertFails(
+      updateDoc(doc(seller, "enquiries", "e1"), { text: "changed" }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(buyer, "enquiries", "e1"), {
+        text: "Can I collect today?",
+        read: false,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(buyer, "enquiries", "e1"), { recipientId: "other" }),
+    );
+    await assertFails(deleteDoc(doc(other, "enquiries", "e1")));
+    await assertSucceeds(deleteDoc(doc(seller, "enquiries", "e1")));
+  });
+  it("publishes valid business coordinates only for their owner", async () => {
+    const buyer = environment.authenticatedContext("buyer-1").firestore();
+    const location = {
+      business: "Bakery",
+      area: "KL",
+      address: "Pickup point",
+      lat: 3.14,
+      lng: 101.69,
+      updatedAt: serverTimestamp(),
+    };
+    await assertSucceeds(
+      setDoc(doc(buyer, "businessLocations", "buyer-1"), location),
+    );
+    await assertFails(
+      setDoc(doc(buyer, "businessLocations", "seller-1"), location),
+    );
+    await assertFails(
+      updateDoc(doc(buyer, "businessLocations", "buyer-1"), { lat: 100 }),
+    );
+    await assertSucceeds(
+      getDoc(
+        doc(
+          environment.unauthenticatedContext().firestore(),
+          "businessLocations",
+          "buyer-1",
+        ),
+      ),
+    );
+    await assertSucceeds(deleteDoc(doc(buyer, "businessLocations", "buyer-1")));
   });
 });

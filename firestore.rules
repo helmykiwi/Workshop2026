@@ -46,7 +46,7 @@ service cloud.firestore {
           == resource.data.remainingQuantity + (request.resource.data.quantity - resource.data.quantity)
         && request.resource.data.remainingQuantity > 0;
       // A buyer's reservation lowers the stock.
-      allow update: if request.auth != null
+      allow update: if isActive() && !isAdmin()
         && resource.data.status == 'available'
         && request.resource.data.remainingQuantity >= 0
         && request.resource.data.remainingQuantity < resource.data.remainingQuantity
@@ -60,7 +60,14 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)).data.listingId == listingId
         && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)).data.quantity
           == resource.data.remainingQuantity - request.resource.data.remainingQuantity;
-      allow delete: if (request.auth != null && resource.data.sellerId == request.auth.uid) || isAdmin();
+      // An existing order may restore or consume stock exactly once per change.
+      allow update: if isActive() && !isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['remainingQuantity', 'status', 'lastAdjustmentId', 'lastAdjustmentAt'])
+        && request.resource.data.lastAdjustmentAt == request.time
+        && request.resource.data.remainingQuantity >= 0
+        && request.resource.data.status == (request.resource.data.remainingQuantity > 0 ? 'available' : 'sold')
+        && validStockAdjustment(request.resource.data.lastAdjustmentId, listingId);
+      allow delete: if (isActive() && resource.data.sellerId == request.auth.uid) || isAdmin();
     }
     match /users/{userId} {
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
@@ -111,8 +118,9 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.keys().hasOnly([
           'listingId', 'itemName', 'buyerId', 'buyerName', 'sellerId',
-          'sellerName', 'quantity', 'unit', 'unitPrice', 'total', 'status', 'createdAt'
+          'sellerName', 'quantity', 'unit', 'unitPrice', 'total', 'status', 'createdAt', 'category'
         ])
+        && request.resource.data.get('category', get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.get('category', '')) == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.get('category', '')
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
         && request.resource.data.sellerId == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.sellerId
         && request.resource.data.itemName == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.name
@@ -125,6 +133,71 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.remainingQuantity == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.remainingQuantity - request.resource.data.quantity;
       allow read: if request.auth != null
         && (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid || isAdmin());
+      allow update: if isActive() && !isAdmin()
+        && resource.data.status == 'confirmed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'total', 'status', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.quantity is number && request.resource.data.quantity > 0
+        && request.resource.data.total == request.resource.data.quantity * resource.data.unitPrice
+        && (
+          (request.auth.uid == resource.data.sellerId && request.resource.data.status == 'completed'
+            && request.resource.data.quantity == resource.data.quantity)
+          || ((request.auth.uid == resource.data.buyerId || request.auth.uid == resource.data.sellerId)
+            && request.resource.data.status == 'cancelled' && request.resource.data.quantity == resource.data.quantity
+            && orderStockMatches(orderId, resource.data.quantity))
+          || (request.auth.uid == resource.data.buyerId && request.resource.data.status == 'confirmed'
+            && (request.resource.data.quantity == resource.data.quantity
+              || (exists(/databases/$(database)/documents/listings/$(resource.data.listingId))
+                && orderStockMatches(orderId, resource.data.quantity - request.resource.data.quantity))))
+        );
+    }
+    function validStockAdjustment(orderId, listingId) {
+      let old = get(/databases/$(database)/documents/orders/$(orderId)).data;
+      let next = getAfter(/databases/$(database)/documents/orders/$(orderId)).data;
+      let delta = next.status == 'cancelled' ? old.quantity : old.quantity - next.quantity;
+      return old.listingId == listingId && old.status == 'confirmed'
+        && (request.auth.uid == old.buyerId || request.auth.uid == old.sellerId)
+        && next.status in ['confirmed', 'cancelled'] && next.updatedAt == request.time
+        && next.diff(old).affectedKeys().hasAny(['quantity', 'status'])
+        && request.resource.data.remainingQuantity == resource.data.remainingQuantity + delta;
+    }
+    function orderStockMatches(orderId, delta) {
+      let listingPath = /databases/$(database)/documents/listings/$(resource.data.listingId);
+      return !exists(listingPath) || (
+        getAfter(listingPath).data.remainingQuantity == get(listingPath).data.remainingQuantity + delta
+        && getAfter(listingPath).data.lastAdjustmentId == orderId
+        && getAfter(listingPath).data.lastAdjustmentAt == request.time);
+    }
+    match /businessLocations/{userId} {
+      allow read: if true;
+      allow create, update: if isActive() && !isAdmin() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['business','area','address','lat','lng','updatedAt'])
+        && request.resource.data.business is string && request.resource.data.business.size() > 0 && request.resource.data.business.size() <= 200
+        && request.resource.data.area is string && request.resource.data.area.size() <= 200
+        && request.resource.data.address is string && request.resource.data.address.size() > 0 && request.resource.data.address.size() <= 200
+        && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+        && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180;
+      allow delete: if isActive() && request.auth.uid == userId;
+    }
+    match /enquiries/{id} {
+      allow read: if isActive() && (resource.data.senderId == request.auth.uid || resource.data.recipientId == request.auth.uid || isAdmin());
+      allow create: if isActive() && !isAdmin()
+        && request.resource.data.keys().hasOnly(['listingId','itemName','recipientId','senderId','senderName','text','read','createdAt'])
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.recipientId != request.auth.uid
+        && request.resource.data.recipientId == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.sellerId
+        && request.resource.data.itemName == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.name
+        && request.resource.data.senderName is string && request.resource.data.senderName.size() <= 200
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+        && request.resource.data.read == false && request.resource.data.createdAt == request.time;
+      allow update: if isActive() && (
+        (resource.data.senderId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text','read','updatedAt'])
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+          && request.resource.data.read == false && request.resource.data.updatedAt == request.time)
+        || (resource.data.recipientId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read == true));
+      allow delete: if isActive() && (resource.data.senderId == request.auth.uid || resource.data.recipientId == request.auth.uid);
     }
     match /groupBuys/{groupBuyId} {
       allow read: if request.auth != null;
