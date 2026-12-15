@@ -30,6 +30,9 @@ Users work from phones and desktop browsers while checking stock, planning purch
 - Google sign-in is the current authentication method.
 - Figures currently embedded as demo or estimated data must be presented honestly and must not be framed as externally verified claims.
 - Firestore authorization must preserve listing ownership and order-participant integrity.
+- Orders support atomic stock adjustments and cancellation while confirmed; sellers record collection as completed.
+- Members may publish public business pickup coordinates, exchange listing enquiries, and opt in to sharing business buying needs for seller-facing AI recommendations.
+- Reports use account-scoped records (platform-wide for admins), save named filters and support browser print/PDF. Impact mass counts completed kg orders only; waste avoidance remains an explicitly labelled estimate.
 
 ## Brand Commitments
 
