@@ -64,7 +64,7 @@ import { auth, db, storage } from "./firebase";
 import { analyseListingImage, analyseSearchImage, recommendSupplies } from "./ai";
 import { buildModels, CONDITIONS, MIN_RECORDS, suggestPrice } from "./pricing";
 import "./styles.css";
-import { OrderDesk, Connections } from "./workshop-modules";
+import { OrderDesk, Connections, Reports, BuyerPreferences, BuyerMatches } from "./workshop-modules";
 
 // Used until an admin adds categories in Firestore (Admin > Categories).
 const defaultCats = [
@@ -142,6 +142,7 @@ const nav = [
   ["Group buys", "group", UsersRound],
   ["Orders", "savings", CircleDollarSign],
   ["Map & messages", "connections", MapPin],
+  ["Reports & impact", "reports", Leaf],
 ];
 const money = (v) => {
   const amount = Number(v);
@@ -907,7 +908,7 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
     [picked, setPicked] = useState();
   // Admins run the platform and do not trade: they only get Admin, Browse (view only) and Profile.
   const isAdmin = profile?.role === "admin",
-    current = isAdmin && !["admin", "market", "profile"].includes(view) ? "admin" : view;
+    current = isAdmin && !["admin", "market", "profile", "reports"].includes(view) ? "admin" : view;
   const go = (v) => {
     setView(v);
     setMenu(false);
@@ -925,7 +926,7 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
         </button>
         <nav>
           {(isAdmin
-            ? [["Admin", "admin", ShieldCheck], ["Browse", "market", Store]]
+            ? [["Admin", "admin", ShieldCheck], ["Browse", "market", Store], ["Reports & impact", "reports", Leaf]]
             : nav
           ).map(([label, id, Icon]) => (
             <button
@@ -999,6 +1000,7 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
         {current === "group" && !isAdmin && <GroupBuys {...{ user, profile, ping }} />}
         {current === "savings" && <OrderDesk {...{ user, ping }} />}
         {current === "connections" && !isAdmin && <Connections {...{ user, profile, items: market.items, ping }} />}
+        {current === "reports" && <Reports {...{ user, profile, categories, ping }} />}
         {current === "sell" && <Sell {...{ user, profile, ping, go, categories }} />}
         {current === "my-listings" && <MyListings {...{ user, ping, go }} />}
         {current === "admin" && isAdmin && (
@@ -1542,6 +1544,7 @@ function Sell({ user, profile, ping, go, categories }) {
       }
       await addDoc(collection(db, "listings"), {
         ...f,
+        aiCategory: analysis?.category || "",
         quantity: +f.quantity,
         remainingQuantity: +f.quantity,
         price: +f.price,
@@ -1702,6 +1705,7 @@ function Sell({ user, profile, ping, go, categories }) {
               <div>
                 <b>AI photo suggestion{analysis.category ? `: ${analysis.category}` : ""}</b>
                 <small>{analysis.description} {analysis.caution}</small>
+                {!!analysis.alternativeUses?.length && <p>Possible alternative uses (check suitability): {analysis.alternativeUses.join("; ")}</p>}
               </div>
             </div>
           )}
@@ -1837,11 +1841,13 @@ function Profile({ user, profile, setProfile, ping }) {
           <LogOut /> Log out
         </button>
       </form>
+      {profile?.role !== "admin" && <BuyerPreferences {...{ user, profile, ping }} />}
     </main>
   );
 }
 
 function MyListings({ user, ping, go }) {
+  const categoriesForEdit = useCats();
   const [myListings, setMyListings] = useState([]),
     [loadingListings, setLoadingListings] = useState(true),
     [sales, setSales] = useState([]),
@@ -1920,6 +1926,7 @@ function MyListings({ user, ping, go }) {
     try {
       await updateDoc(doc(db, "listings", listing.id), {
         name: editing.name.trim(),
+        category: editing.category,
         condition: editing.condition,
         price: Number(editing.price),
         quantity,
@@ -1958,6 +1965,7 @@ function MyListings({ user, ping, go }) {
           </button>
         }
       />
+      <BuyerMatches {...{ user, ping }} />
       {loadingListings || loadingSales ? (
         <Loading />
       ) : (
@@ -2020,6 +2028,7 @@ function MyListings({ user, ping, go }) {
                             : {
                                 id: listing.id,
                                 name: listing.name,
+                                category: listing.category,
                                 condition: listing.condition || "new",
                                 price: listing.price,
                                 quantity: listing.quantity,
@@ -2046,6 +2055,11 @@ function MyListings({ user, ping, go }) {
                           value={editing.name}
                           onChange={(e) => setEditing({ ...editing, name: e.target.value })}
                         />
+                      </Field>
+                      <Field label="Category">
+                        <select value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
+                          {[...new Set([...defaultCats, ...categoriesForEdit, editing.category])].map((c) => <option key={c}>{c}</option>)}
+                        </select>
                       </Field>
                       <Field label="Condition">
                         <select
@@ -2179,6 +2193,7 @@ function Reserve({ item, user, profile, ping, close }) {
           sellerName: live.business,
           quantity: +quantity,
           unit: live.unit,
+          category: live.category || "",
           unitPrice: +live.price || 0,
           total: (+live.price || 0) * +quantity,
           status: "confirmed",

@@ -35,7 +35,9 @@ service cloud.firestore {
         && resource.data.sellerId == request.auth.uid
         && resource.data.status == 'available'
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'condition', 'price', 'quantity', 'remainingQuantity', 'updatedAt'])
+          .hasOnly(['name', 'category', 'condition', 'price', 'quantity', 'remainingQuantity', 'updatedAt'])
+        && request.resource.data.category is string
+        && request.resource.data.category.size() > 0
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.get('condition', 'new') in ['new', 'used', 'damaged']
@@ -179,6 +181,16 @@ service cloud.firestore {
         && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180;
       allow delete: if isActive() && request.auth.uid == userId;
     }
+    match /buyerPreferences/{userId} {
+      allow read: if isActive();
+      allow create, update: if isActive() && !isAdmin() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['ownerId','business','area','needs'])
+        && request.resource.data.ownerId == userId
+        && request.resource.data.business is string && request.resource.data.business.size() <= 200
+        && request.resource.data.area is string && request.resource.data.area.size() <= 200
+        && request.resource.data.needs is string && request.resource.data.needs.size() > 0 && request.resource.data.needs.size() <= 500;
+      allow delete: if isActive() && request.auth.uid == userId;
+    }
     match /enquiries/{id} {
       allow read: if isActive() && (resource.data.senderId == request.auth.uid || resource.data.recipientId == request.auth.uid || isAdmin());
       allow create: if isActive() && !isAdmin()
@@ -198,6 +210,18 @@ service cloud.firestore {
         || (resource.data.recipientId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read == true));
       allow delete: if isActive() && (resource.data.senderId == request.auth.uid || resource.data.recipientId == request.auth.uid);
+    }
+    match /savedReports/{id} {
+      allow read, delete: if isActive() && resource.data.ownerId == request.auth.uid;
+      allow create, update: if isActive() && request.resource.data.ownerId == request.auth.uid
+        && (!exists(/databases/$(database)/documents/savedReports/$(id)) || resource.data.ownerId == request.auth.uid)
+        && request.resource.data.keys().hasOnly(['ownerId','name','filters','updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.filters is map
+        && request.resource.data.filters.keys().hasOnly(['category','status','from','to'])
+        && request.resource.data.filters.category is string
+        && request.resource.data.filters.status in ['', 'confirmed','completed','cancelled']
+        && request.resource.data.filters.from is string && request.resource.data.filters.to is string;
     }
     match /groupBuys/{groupBuyId} {
       allow read: if request.auth != null;
