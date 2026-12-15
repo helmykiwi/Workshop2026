@@ -6,10 +6,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
-  getDoc,
   onSnapshot,
   query,
   runTransaction,
@@ -82,7 +82,7 @@ function useCategories() {
     () =>
       onSnapshot(
         collection(db, "categories"),
-        (s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        (s) => setList(s.docs.map((d) => ({ ...d.data(), id: d.id }))),
         () => setList([]),
       ),
     [],
@@ -98,7 +98,7 @@ function usePriceRecords() {
     () =>
       onSnapshot(
         collection(db, "priceRecords"),
-        (s) => setRecords(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        (s) => setRecords(s.docs.map((d) => ({ ...d.data(), id: d.id }))),
         () => setRecords([]),
       ),
     [],
@@ -163,8 +163,8 @@ function useMarketplace() {
               .map((d) => {
                 const x = d.data();
                 return {
-                  id: d.id,
                   ...x,
+                  id: d.id,
                   qty: x.quantity,
                   place: x.location,
                   seller: x.business,
@@ -197,6 +197,7 @@ function useMarketplace() {
 function App() {
   const [user, setUser] = useState(),
     [profile, setProfile] = useState(),
+    [profileError, setProfileError] = useState(false),
     [authReady, setAuthReady] = useState(false),
     [authOpen, setAuthOpen] = useState(false),
     [authMode, setAuthMode] = useState("login"),
@@ -210,46 +211,46 @@ function App() {
       .filter((c) => c.active !== false)
       .map((c) => c.name)
       .sort();
-    return active.length ? active : defaultCats;
+    return categories.length ? active : defaultCats;
   }, [categories]);
   const ping = (t) => {
     setToast(t);
     clearTimeout(window.__toast);
     window.__toast = setTimeout(() => setToast(""), 3200);
   };
-  useEffect(
-    () =>
-      onAuthStateChanged(auth, async (u) => {
-        setUser(u || null);
-        setAuthReady(true);
-        if (!u) {
-          setProfile(null);
-          setNeedsOnboarding(false);
-          return;
-        }
-        try {
-          const ref = doc(db, "users", u.uid),
-            s = await getDoc(ref),
-            base = {
-              name: u.displayName || "",
-              photoURL: u.photoURL || "",
-              businessName: "",
-              region: "W.P. Kuala Lumpur",
-              category: "Food & Beverage",
-              phone: "",
-              lookingFor: "",
-              email: u.email || "",
-            },
-            p = s.exists() ? { ...base, ...s.data() } : base;
-          p.region = normalizeRegion(p.region);
-          setProfile(p);
-          setNeedsOnboarding(!p.onboarded);
-        } catch {
-          ping("We could not load your profile. Please try again.");
-        }
-      }),
-    [],
-  );
+  useEffect(() => {
+    let stopProfile;
+    const stopAuth = onAuthStateChanged(auth, (u) => {
+      stopProfile?.();
+      setUser(u);
+      setAuthReady(true);
+      setProfile(null);
+      setProfileError(false);
+      setNeedsOnboarding(false);
+      if (!u) return;
+      stopProfile = onSnapshot(doc(db, "users", u.uid), { includeMetadataChanges: true }, (snapshot) => {
+        if (snapshot.metadata.hasPendingWrites) return;
+        const next = {
+          name: u.displayName || "",
+          photoURL: u.photoURL || "",
+          businessName: "",
+          region: "W.P. Kuala Lumpur",
+          category: "Food & Beverage",
+          phone: "",
+          lookingFor: "",
+          email: u.email || "",
+          ...snapshot.data(),
+        };
+        next.region = normalizeRegion(next.region);
+        setProfile(next);
+        setNeedsOnboarding(!next.onboarded && next.status !== "deactivated");
+      }, () => setProfileError(true));
+    });
+    return () => {
+      stopAuth();
+      stopProfile?.();
+    };
+  }, []);
   async function login() {
     setBusy(true);
     try {
@@ -307,9 +308,8 @@ function App() {
         },
         { merge: true },
       );
-      setProfile(nextProfile);
-      setNeedsOnboarding(false);
-      ping("Your FoodLink business profile is ready.");
+
+      ping("Your Sisaniaga business profile is ready.");
     } catch {
       ping("Your profile could not be saved. Please try again.");
       throw Error("profile-save-failed");
@@ -318,10 +318,17 @@ function App() {
   return (
     <CategoriesContext.Provider value={catNames}>
       {toast && <Toast text={toast} />}{" "}
-      {!authReady || (user && !profile) ? (
+      {user && profileError ? (
+        <main className="auth-loading" role="alert">
+          <Brand />
+          <p>Unable to load your profile. Check your connection.</p>
+          <button className="button ink" onClick={() => window.location.reload()}>Retry</button>
+          <button className="text-link" onClick={() => signOut(auth)}>Sign out</button>
+        </main>
+      ) : !authReady || (user && !profile) ? (
         <main className="auth-loading" role="status" aria-live="polite">
           <Brand />
-          <span>Preparing FoodLink…</span>
+          <span>Preparing Sisaniaga…</span>
         </main>
       ) : user && needsOnboarding ? (
         <Onboarding
@@ -334,7 +341,7 @@ function App() {
           <Brand />
           <span>
             This account has been deactivated by an administrator. Contact the
-            FoodLink admin team to restore access.
+            Sisaniaga admin team to restore access.
           </span>
           <button className="button ink small" onClick={() => signOut(auth)}>
             <LogOut /> Sign out
@@ -342,7 +349,7 @@ function App() {
         </main>
       ) : user ? (
         <Workspace
-          {...{ user, profile, setProfile, market, ping, categories }}
+          {...{ user, profile, market, ping, categories }}
         />
       ) : (
         <Landing market={market} openAuth={openAuth} />
@@ -424,14 +431,14 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
             Sign up
           </button>
         </div>
-        <span className="auth-kicker">FOODLINK NETWORK</span>
+        <span className="auth-kicker">SISANIAGA NETWORK</span>
         <h1 id="auth-title">
           {isSignup ? "Build your business profile." : "Welcome back."}
         </h1>
         <p>
           {isSignup
             ? "Choose Google or email, then tell the network what your business needs."
-            : "Use Google or your FoodLink email to open the command centre."}
+            : "Use Google or your Sisaniaga email to open the command centre."}
         </p>
         <div
           className="auth-methods"
@@ -519,7 +526,7 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
         <small>
           {isSignup
             ? "After sign-up, we will ask for your business details."
-            : "New to FoodLink? Choose Sign up above."}
+            : "New to Sisaniaga? Choose Sign up above."}
         </small>
       </section>
     </div>
@@ -564,7 +571,7 @@ function Onboarding({ user, profile, complete }) {
       setError("Please choose an image file for your profile photo.");
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size >= 5 * 1024 * 1024) {
       setError("Your profile photo must be 5 MB or smaller.");
       return;
     }
@@ -613,7 +620,7 @@ function Onboarding({ user, profile, complete }) {
           <span>YOUR BUSINESS PROFILE</span>
           <h1>Tell the network what helps your business move.</h1>
           <p>
-            These details help FoodLink surface nearby supply. You can edit
+            These details help Sisaniaga surface nearby supply. You can edit
             them later.
           </p>
         </div>
@@ -689,7 +696,7 @@ function Onboarding({ user, profile, complete }) {
           <div className="onboarding-wide">
             <fieldset className="supply-picker">
               <legend>What supplies are you looking for?</legend>
-              <p>Select all that apply so FoodLink can match you properly.</p>
+              <p>Select all that apply so Sisaniaga can match you properly.</p>
               <div className="supply-options">
                 {supplyChoices.map((supply) => {
                   const selected = selectedSupplies.includes(supply);
@@ -714,7 +721,7 @@ function Onboarding({ user, profile, complete }) {
           </div>
         )}
         <button className="button lime onboarding-submit" disabled={saving}>
-          {saving ? "Saving profile…" : "Enter FoodLink"} <ArrowRight />
+          {saving ? "Saving profile…" : "Enter Sisaniaga"} <ArrowRight />
         </button>
       </form>
     </main>
@@ -726,12 +733,12 @@ const Brand = ({ inverse = false, onClick, href = "#top" }) => (
     className={`brand ${inverse ? "inverse" : ""}`}
     href={href}
     onClick={onClick}
-    aria-label="FoodLink home"
+    aria-label="Sisaniaga home"
   >
     <span>
       <Route />
     </span>
-    <b>FOODLINK</b>
+    <b>Sisaniaga</b>
     <small>MY</small>
   </a>
 );
@@ -756,7 +763,7 @@ function Landing({ market, openAuth }) {
           <a href="#impact">Less waste</a>
         </nav>
         <button className="button lime small" onClick={() => openAuth("login")}>
-          Enter network <ArrowRight />
+          Sign in <ArrowRight />
         </button>
       </header>
       <main>
@@ -765,30 +772,29 @@ function Landing({ market, openAuth }) {
             <div className="live-label">
               <i /> Marketplace for Malaysian businesses
             </div>
-            <h1>Find useful surplus near your business.</h1>
+            <h1>Give surplus a <em>second life.</em></h1>
             <p>
               Browse available stock, check the pickup area and reserve only
               the amount you need. Listing your own surplus is just as easy.
             </p>
             <div className="hero-actions">
               <a className="button lime" href="#exchange">
-                Browse below <ArrowRight />
+                Browse stock <ArrowRight />
               </a>
-              <a className="text-link" href="#exchange">
-                See available supplies <ArrowRight />
-              </a>
+              <button className="text-link" onClick={() => openAuth("signup")}>List your surplus <ArrowRight /></button>
             </div>
-            <dl className="hero-facts">
-              <div>
-                <dt>One network</dt>
-                <dd>Buy + list stock</dd>
-              </div>
-              <div>
-                <dt>Local first</dt>
-                <dd>Choose your area</dd>
-              </div>
-            </dl>
-          </div>
+            </div>
+          <aside className="stock-board" aria-label="Available surplus">
+            <header>Available now <span>{market.loading || market.error ? "…" : market.liveCount}</span></header>
+            {market.error || (market.loading ? "Checking stock…" : !market.liveCount && "No stock available yet. List your surplus to get started.")}
+            {market.items.slice(0,3).map(item => (
+              <a key={item.id} href="#exchange" onClick={() => { setCat("All"); setQ(item.name); }}>
+                <div><strong>{item.name}</strong><small>{item.category} · {item.place}</small></div>
+                <b>{item.remainingQuantity ?? item.quantity} {item.unit}</b>
+              </a>
+            ))}
+            <a href="#exchange" onClick={() => { setCat("All"); setQ(""); }}>View all stock <ArrowRight /></a>
+          </aside>
         </section>
         <section className="ticker">
           {[
@@ -823,11 +829,12 @@ function Landing({ market, openAuth }) {
           </div>
           {market.error && <div className="notice">{market.error}</div>}
           <div className="listing-grid">
-            {shown.slice(0, 6).map((x, i) => (
-              <ListingCard key={x.id} item={x} index={i} publicMode />
+            {shown.map((x, i) => (
+              <ListingCard key={x.id} item={x} index={i} publicMode action={() => openAuth("login")} />
             ))}
           </div>
-          {!shown.length && (
+          {market.loading && <p role="status">Loading stock…</p>}
+          {!market.loading && !market.error && !shown.length && (
             <Empty
               icon={Search}
               title="No matching stock"
@@ -839,7 +846,7 @@ function Landing({ market, openAuth }) {
           <div>
             <h2>Every action moves through one shared operating loop.</h2>
             <p>
-              FoodLink keeps sourcing, surplus, orders and impact in the
+              Sisaniaga keeps sourcing, surplus, orders and impact in the
               same record—so the network becomes more useful with every
               transaction.
             </p>
@@ -894,14 +901,14 @@ function Landing({ market, openAuth }) {
         <Brand inverse />
         <p>Local supply. Less waste. Better margins.</p>
         <span className="text-link light demo-link">
-          Demo preview <span>· use Enter network to sign in</span>
+          Sisaniaga · Malaysia
         </span>
       </footer>
     </div>
   );
 }
 
-function Workspace({ user, profile, setProfile, market, ping, categories }) {
+function Workspace({ user, profile, market, ping, categories }) {
   const [view, setView] = useState("home"),
     [menu, setMenu] = useState(false),
     [panel, setPanel] = useState(),
@@ -1007,7 +1014,7 @@ function Workspace({ user, profile, setProfile, market, ping, categories }) {
           <Admin {...{ user, categories, ping }} />
         )}
         {current === "profile" && (
-          <Profile {...{ user, profile, setProfile, ping }} />
+          <Profile {...{ user, profile, ping }} />
         )}
       </div>
       <nav className="mobile-tabbar" aria-label="Main navigation">
@@ -1150,7 +1157,7 @@ function Exchange({ user, items, loading, setPicked, viewOnly = false }) {
   async function searchWithImage(event) {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file || !file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) {
+    if (!file || !file.type.startsWith("image/") || file.size >= 5 * 1024 * 1024) {
       setImageSearchNote("Choose a JPG, PNG or WebP image smaller than 5 MB.");
       return;
     }
@@ -1319,7 +1326,7 @@ function GroupBuys({ user, profile, ping }) {
     () =>
       onSnapshot(
         query(collection(db, "groupBuys")),
-        (s) => setGroups(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        (s) => setGroups(s.docs.map((d) => ({ ...d.data(), id: d.id }))),
         () => {},
       ),
     [],
@@ -1343,11 +1350,21 @@ function GroupBuys({ user, profile, ping }) {
       ping("The group buy could not be published.");
     }
   }
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kuala_Lumpur" }).format(new Date());
+  async function removeGroup(group) {
+    if (!confirm("Remove this group buy for all members?")) return;
+    try {
+      await deleteDoc(doc(db, "groupBuys", group.id));
+      ping("Group buy removed.");
+    } catch {
+      ping("Could not remove group buy.");
+    }
+  }
   async function join(group) {
     if (group.ownerId === user.uid || group.memberIds?.includes(user.uid)) return;
     try {
       await updateDoc(doc(db, "groupBuys", group.id), {
-        memberIds: [...(group.memberIds || []), user.uid],
+        memberIds: arrayUnion(user.uid),
       });
       ping(`You joined the ${group.item} group buy.`);
     } catch {
@@ -1381,7 +1398,7 @@ function GroupBuys({ user, profile, ping }) {
               </select>
             </Field>
             <Field label="Need by">
-              <input required type="date" value={f.deadline} onChange={(e) => setF({ ...f, deadline: e.target.value })} />
+              <input required type="date" min={today} value={f.deadline} onChange={(e) => setF({ ...f, deadline: e.target.value })} />
             </Field>
           </div>
           <button className="button lime">Publish demand signal <ArrowRight /></button>
@@ -1398,9 +1415,13 @@ function GroupBuys({ user, profile, ping }) {
                 <span>{g.memberIds?.length || 1} members</span>
                 <span className="chip soft">{g.status || "open"}</span>
                 <span>{g.deadline}</span>
-                <button className="button ghost small" disabled={g.ownerId === user.uid || g.memberIds?.includes(user.uid)} onClick={() => join(g)}>
-                  {g.ownerId === user.uid ? "Your group" : g.memberIds?.includes(user.uid) ? "Joined" : "Join group"}
-                </button>
+                {g.ownerId === user.uid ? (
+                  <button className="text-danger" onClick={() => removeGroup(g)}>Remove group</button>
+                ) : (
+                  <button className="button ghost small" disabled={g.deadline < today || g.memberIds?.includes(user.uid)} onClick={() => join(g)}>
+                    {g.deadline < today ? "Expired" : g.memberIds?.includes(user.uid) ? "Joined" : "Join group"}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -1413,11 +1434,11 @@ function GroupBuys({ user, profile, ping }) {
 }
 
 function ListingCard({ item, index, action, publicMode, owner = false }) {
-  const CardContent = publicMode || owner ? "div" : "button";
+  const CardContent = (publicMode && !action) || owner ? "div" : "button";
   return (
     <article className="listing-card">
       <CardContent
-        {...(publicMode || owner
+        {...((publicMode && !action) || owner
           ? {
               className: publicMode
                 ? "listing-card-preview"
@@ -1463,7 +1484,7 @@ function ListingCard({ item, index, action, publicMode, owner = false }) {
             {owner ? (
               <span className="owner-listing-label">Your listing</span>
             ) : publicMode ? (
-              <span className="listing-preview-note">Preview only</span>
+              <span className="listing-preview-note">{action ? "Sign in to reserve" : "Preview only"}</span>
             ) : (
               <Plus aria-label="Reserve this listing" />
             )}
@@ -1495,7 +1516,7 @@ function Sell({ user, profile, ping, go, categories }) {
     if (
       !file ||
       !file.type.startsWith("image/") ||
-      file.size > 5 * 1024 * 1024
+      file.size >= 5 * 1024 * 1024
     ) {
       ping("Choose an image smaller than 5 MB.");
       return;
@@ -1533,6 +1554,8 @@ function Sell({ user, profile, ping, go, categories }) {
     setSaving(true);
     try {
       let imageURL = "";
+      if (!f.name.trim()) return ping("Enter a listing name.");
+      if (!cats.includes(f.category)) return ping("Choose an active category.");
       if (image) {
         const safeName = image.name.replace(/[^a-zA-Z0-9._-]/g, "-");
         const imageRef = storageRef(
@@ -1544,6 +1567,7 @@ function Sell({ user, profile, ping, go, categories }) {
       }
       await addDoc(collection(db, "listings"), {
         ...f,
+        name: f.name.trim(),
         aiCategory: analysis?.category || "",
         quantity: +f.quantity,
         remainingQuantity: +f.quantity,
@@ -1573,6 +1597,7 @@ function Sell({ user, profile, ping, go, categories }) {
         title="List your surplus"
         text="Add clear stock details so nearby businesses can reserve the exact amount they need."
       />
+      {!cats.length && <p role="alert">No active categories. Ask an administrator to activate one before listing.</p>}
       <form className="listing-form" onSubmit={submit}>
         <section className="listing-form-main">
           <Field label="What are you offering?">
@@ -1584,9 +1609,10 @@ function Sell({ user, profile, ping, go, categories }) {
           </Field>
           <Field label="Category">
             <select
-              value={f.category}
+              required value={cats.includes(f.category) ? f.category : ""}
               onChange={(e) => setF({ ...f, category: e.target.value })}
             >
+              <option value="" disabled>Choose category</option>
               {cats.map((x) => (
                 <option key={x}>{x}</option>
               ))}
@@ -1714,14 +1740,14 @@ function Sell({ user, profile, ping, go, categories }) {
         <div className="form-note">
           <ShieldCheck /> Your account remains the listing owner.
         </div>
-        <button className="button lime full" disabled={saving}>
+        <button className="button lime full" disabled={saving || !cats.length}>
           {saving ? "Publishing…" : "Publish listing"} <ArrowRight />
         </button>
       </form>
     </main>
   );
 }
-function Profile({ user, profile, setProfile, ping }) {
+function Profile({ user, profile, ping }) {
   const [f, setF] = useState({ ...profile }),
     [photo, setPhoto] = useState(null),
     [preview, setPreview] = useState(profile?.photoURL || ""),
@@ -1731,7 +1757,7 @@ function Profile({ user, profile, setProfile, ping }) {
     if (
       !file ||
       !file.type.startsWith("image/") ||
-      file.size > 5 * 1024 * 1024
+      file.size >= 5 * 1024 * 1024
     ) {
       ping("Choose an image smaller than 5 MB.");
       return;
@@ -1741,6 +1767,7 @@ function Profile({ user, profile, setProfile, ping }) {
   }
   async function save(e) {
     e.preventDefault();
+    if (!f.name?.trim() || !f.businessName?.trim()) return ping("Enter your name and business name.");
     setSaving(true);
     try {
       let photoURL = f.photoURL || "";
@@ -1753,13 +1780,22 @@ function Profile({ user, profile, setProfile, ping }) {
         await uploadBytes(imageRef, photo, { contentType: photo.type });
         photoURL = await getDownloadURL(imageRef);
       }
-      const nextProfile = { ...f, photoURL };
+      const nextProfile = {
+        name: f.name.trim(),
+        businessName: f.businessName.trim(),
+        region: f.region,
+        category: f.category,
+        phone: f.phone || "",
+        lookingFor: f.lookingFor || "",
+        photoURL,
+      };
       await setDoc(
         doc(db, "users", user.uid),
         { ...nextProfile, updatedAt: serverTimestamp() },
         { merge: true },
       );
-      setProfile(nextProfile);
+      setPhoto(null);
+      setF({ ...f, photoURL });
       ping("Business profile updated.");
     } catch {
       ping("Profile could not be updated.");
@@ -1793,6 +1829,12 @@ function Profile({ user, profile, setProfile, ping }) {
           </div>
         </section>
         <section className="profile-fields">
+          <Field label="Business name">
+            <input required maxLength={200} value={f.businessName || ""} onChange={e => setF({ ...f, businessName: e.target.value })} />
+          </Field>
+          <Field label="Materials needed">
+            <input maxLength={500} value={f.lookingFor || ""} onChange={e => setF({ ...f, lookingFor: e.target.value })} />
+          </Field>
           <Field label="Display name">
             <input
               value={f.name || ""}
@@ -1859,7 +1901,7 @@ function MyListings({ user, ping, go }) {
         query(collection(db, "listings"), where("sellerId", "==", user.uid)),
         (snapshot) => {
           setMyListings(
-            snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })),
+            snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })),
           );
           setLoadingListings(false);
         },
@@ -1873,7 +1915,7 @@ function MyListings({ user, ping, go }) {
         (snapshot) => {
           setSales(
             snapshot.docs
-              .map((entry) => ({ id: entry.id, ...entry.data() }))
+              .map((entry) => ({ ...entry.data(), id: entry.id }))
               .sort(
                 (a, b) =>
                   Number(b.createdAt?.seconds || 0) -
@@ -2058,7 +2100,7 @@ function MyListings({ user, ping, go }) {
                       </Field>
                       <Field label="Category">
                         <select value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
-                          {[...new Set([...defaultCats, ...categoriesForEdit, editing.category])].map((c) => <option key={c}>{c}</option>)}
+                          {[...new Set([...categoriesForEdit, editing.category])].map((c) => <option key={c}>{c}</option>)}
                         </select>
                       </Field>
                       <Field label="Condition">
@@ -2166,6 +2208,8 @@ function Reserve({ item, user, profile, ping, close }) {
         if (!s.exists() || s.data().status !== "available")
           throw Error("unavailable");
         const live = s.data();
+        if (["price", "unit", "name", "sellerId", "condition", "location", "category"].some(key => live[key] !== item[key]))
+          throw Error("changed");
         if (live.sellerId === user.uid) throw Error("owner");
         const liveAvailable = Number(
           live.remainingQuantity ?? live.quantity ?? 0,
@@ -2204,7 +2248,7 @@ function Reserve({ item, user, profile, ping, close }) {
       close();
     } catch (e) {
       ping(
-        e.message === "unavailable"
+        e.message === "changed" ? "Listing changed. Reopen it to review the latest price and details." : e.message === "unavailable"
           ? "This listing is no longer available."
           : e.message === "owner"
             ? "You cannot reserve your own listing."
@@ -2301,7 +2345,7 @@ function Admin({ user, categories, ping }) {
   const models = useMemo(() => buildModels(priceRecords), [priceRecords]),
     pricedCats = categories.filter((c) => c.priceModel).map((c) => c.name);
   useEffect(() => {
-    const keep = (set) => (s) => set(s.docs.map((d) => ({ id: d.id, ...d.data() })));
+    const keep = (set) => (s) => set(s.docs.map((d) => ({ ...d.data(), id: d.id })));
     const stops = [
       onSnapshot(collection(db, "users"), keep(setUsers), () => setUsers([])),
       onSnapshot(collection(db, "listings"), keep(setListings), () => setListings([])),
@@ -2408,6 +2452,8 @@ function Admin({ user, categories, ping }) {
   function renameCategory(c) {
     const name = prompt("New category name", c.name)?.trim();
     if (!name || name === c.name) return;
+    if (categories.some(other => other.id !== c.id && other.name.toLowerCase() === name.toLowerCase()))
+      return ping("That category already exists.");
     setCategory(c, { name }, "Category renamed.");
   }
   return (
@@ -2543,11 +2589,11 @@ function Admin({ user, categories, ping }) {
                     .filter((l) => l.status === "available")
                     .reduce((acc, l) => {
                       const key = l.category || "Uncategorised";
-                      acc[key] ||= { count: 0, stock: {} };
+                      acc[key] ||= { count: 0, stock: Object.create(null) };
                       acc[key].count++;
                       acc[key].stock[l.unit] = (acc[key].stock[l.unit] || 0) + Number(l.remainingQuantity ?? l.quantity ?? 0);
                       return acc;
-                    }, {}),
+                    }, Object.create(null)),
                 )
                   .sort(([a], [b]) => a.localeCompare(b))
                   .map(([category, v]) => (
@@ -2815,7 +2861,7 @@ function Admin({ user, categories, ping }) {
                             />
                           </td>
                           <td>
-                            {used ? (
+                            {used || [...orders, ...priceRecords].some(record => record.category === c.name) ? (
                               <small>In use: untick Active instead</small>
                             ) : (
                               <>
@@ -2930,7 +2976,7 @@ const Avatar = ({ profile }) =>
     <img className="avatar" src={profile.photoURL} alt="" />
   ) : (
     <span className="avatar fallback">
-      {(profile?.name || "FL").slice(0, 2).toUpperCase()}
+      {(profile?.name || "SN").slice(0, 2).toUpperCase()}
     </span>
   );
 const Toast = ({ text }) => (

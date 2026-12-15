@@ -19,7 +19,7 @@ if (useEmulators) {
 }
 
 export const app = initializeApp(firebaseConfig);
-// This public site key only proves requests came from the FoodLink web app.
+// This public site key only proves requests came from the Sisaniaga web app.
 // Gemini credentials remain behind Firebase AI Logic's protected gateway.
 if (!useEmulators) {
   initializeAppCheck(app, {

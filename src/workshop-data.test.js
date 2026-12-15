@@ -86,3 +86,14 @@ describe("workshop reports", () => {
     expect(summarizeReport([], []).agreement).toBeNull();
   });
 });
+
+it("separates completed seller revenue from purchases and pending orders", () => {
+  const orders = [
+    {sellerId:"me",status:"completed",total:10},
+    {sellerId:"other",status:"completed",total:20},
+    {sellerId:"me",status:"confirmed",total:30},
+    {sellerId:"me",status:"cancelled",total:40},
+  ];
+  expect(summarizeReport([], orders, {}, "me").completedSales).toBe(10);
+  expect(summarizeReport([], orders).completedSales).toBe(30);
+});

@@ -1,4 +1,4 @@
-// Promote an existing FoodLink account to the first administrator.
+// Promote an existing Sisaniaga account to the first administrator.
 // Set GOOGLE_APPLICATION_CREDENTIALS to a trusted service-account key for
 // workshop2026-foodlink. The script refuses keys from every other project.
 import { readFileSync } from "node:fs";
@@ -14,7 +14,7 @@ if (!email || email.startsWith("--")) {
   throw new Error("Usage: node scripts/make-admin.mjs <existing-account-email>");
 }
 if (!keyPath) {
-  throw new Error("Set GOOGLE_APPLICATION_CREDENTIALS to a trusted FoodLink service-account key.");
+  throw new Error("Set GOOGLE_APPLICATION_CREDENTIALS to a trusted Sisaniaga service-account key.");
 }
 
 const keyProject = JSON.parse(readFileSync(keyPath, "utf8")).project_id;
@@ -26,11 +26,11 @@ initializeApp({ credential: applicationDefault(), projectId: PROJECT });
 const account = await getAuth().getUserByEmail(email);
 const profile = getFirestore().doc(`users/${account.uid}`);
 if (!(await profile.get()).exists) {
-  throw new Error(`${email} does not have a FoodLink profile yet. Sign in and finish profile setup first.`);
+  throw new Error(`${email} does not have a Sisaniaga profile yet. Sign in and finish profile setup first.`);
 }
 await profile.update({
   role: "admin",
   status: "active",
   updatedAt: FieldValue.serverTimestamp(),
 });
-console.log(`${email} is now a FoodLink admin.`);
+console.log(`${email} is now a Sisaniaga admin.`);

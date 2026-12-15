@@ -52,7 +52,7 @@ beforeEach(async () => {
 
 afterAll(async () => environment.cleanup());
 
-describe('FoodLink Firestore boundaries', () => {
+describe('Sisaniaga Firestore boundaries', () => {
   it('allows the owner to publish a correctly owned listing', async () => {
     const db = environment.authenticatedContext('seller-1').firestore();
     await assertSucceeds(setDoc(doc(db, 'listings', 'listing-2'), listing));
@@ -95,6 +95,19 @@ describe('FoodLink Firestore boundaries', () => {
       remainingQuantity: 15,
       lastOrderId: 'old-order',
     }));
+  });
+
+  it('requires one distinct stock deduction per order', async () => {
+    const db = environment.authenticatedContext('buyer-1').firestore();
+    await assertFails(runTransaction(db, async tx => {
+      tx.update(doc(db,'listings','listing-1'), {remainingQuantity: 15, lastOrderId:'first'});
+      for (const id of ['first','second']) tx.set(doc(db,'orders',id), {
+        listingId:'listing-1', itemName:listing.name, buyerId:'buyer-1', buyerName:'Aina',
+        sellerId:listing.sellerId, sellerName:listing.business, quantity:5, unit:'kg',
+        unitPrice:40, total:200, status:'confirmed', createdAt:serverTimestamp()
+      });
+    }));
+    expect((await getDoc(doc(db,'listings','listing-1'))).data().remainingQuantity).toBe(20);
   });
 
   it('allows one atomic reservation with a listing-derived order', async () => {
@@ -157,7 +170,7 @@ describe('FoodLink Firestore boundaries', () => {
   });
 });
 
-describe('FoodLink roles and admin', () => {
+describe('Sisaniaga roles and admin', () => {
   const seedUsers = () => environment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await setDoc(doc(db, 'users', 'admin-1'), { name: 'Admin', role: 'admin', status: 'active' });
@@ -165,6 +178,18 @@ describe('FoodLink roles and admin', () => {
     await setDoc(doc(db, 'users', 'gone-1'), { name: 'Gone', role: 'user', status: 'deactivated' });
   });
   beforeEach(seedUsers);
+
+  it('allows editing an active profile and blocks edits after deactivation', async () => {
+    const db = environment.authenticatedContext('user-1').firestore();
+    const profile = doc(db, 'users', 'user-1');
+    await assertSucceeds(updateDoc(profile, {name: 'Updated'}));
+    const admin = environment.authenticatedContext('admin-1').firestore();
+    await updateDoc(doc(admin, 'users', 'user-1'), {status: 'deactivated'});
+    await assertFails(updateDoc(profile, {name: 'Changed'}));
+    await assertSucceeds(getDoc(profile));
+    await updateDoc(doc(admin, 'users', 'user-1'), {status: 'active'});
+    await assertSucceeds(updateDoc(profile, {name: 'Restored'}));
+  });
 
   it('lets a new user create a plain profile but not an admin one', async () => {
     const db = environment.authenticatedContext('new-1').firestore();
@@ -212,18 +237,31 @@ describe('FoodLink roles and admin', () => {
     }));
   });
 
+  it('allows joining a group once and only the owner can remove it', async () => {
+    const ref = uid => doc(environment.authenticatedContext(uid).firestore(), 'groupBuys','g');
+    const owner = ref('seller-1'), buyer = ref('buyer-1');
+    await assertSucceeds(setDoc(owner,{ownerId:'seller-1',status:'open',memberIds:['seller-1'],item:'Flour',quantity:2}));
+    await assertSucceeds(updateDoc(buyer,{memberIds:['seller-1','buyer-1']}));
+    await assertFails(updateDoc(buyer,{memberIds:['seller-1','buyer-1','buyer-1']}));
+    await assertFails(deleteDoc(buyer));
+    await assertSucceeds(deleteDoc(owner));
+  });
+
   it('lets only admins write categories', async () => {
     const category = { name: 'Packaging', active: true, priceModel: true };
     const user = environment.authenticatedContext('user-1').firestore();
     await assertFails(setDoc(doc(user, 'categories', 'packaging'), category));
     const admin = environment.authenticatedContext('admin-1').firestore();
     await assertSucceeds(setDoc(doc(admin, 'categories', 'packaging'), category));
+    await assertSucceeds(updateDoc(doc(admin, 'categories', 'packaging'), {active:false}));
+    await assertFails(deleteDoc(doc(user, 'categories', 'packaging')));
+    await assertSucceeds(deleteDoc(doc(admin, 'categories', 'packaging')));
     await assertFails(setDoc(doc(admin, 'categories', 'bad'), { name: '', active: true, priceModel: false }));
     await assertSucceeds(getDoc(doc(environment.unauthenticatedContext().firestore(), 'categories', 'packaging')));
   });
 });
 
-describe('FoodLink listing edit and price records', () => {
+describe('Sisaniaga listing edit and price records', () => {
   beforeEach(() => environment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await setDoc(doc(db, 'users', 'admin-1'), { name: 'Admin', role: 'admin', status: 'active' });
@@ -407,6 +445,7 @@ describe("Workshop modules: orders, messages, locations and reports", () => {
         ),
       ),
     );
+    await assertSucceeds(updateDoc(doc(buyer, "businessLocations", "buyer-1"), {lat:3.12}));
     await assertSucceeds(deleteDoc(doc(buyer, "businessLocations", "buyer-1")));
   });
   it("keeps saved reports private and buyer preferences opt-in", async () => {
@@ -436,6 +475,10 @@ describe("Workshop modules: orders, messages, locations and reports", () => {
     await assertSucceeds(
       setDoc(doc(buyer, "buyerPreferences", "buyer-1"), preference),
     );
+    await assertSucceeds(updateDoc(doc(buyer, "buyerPreferences", "buyer-1"), {needs:"Oats"}));
+    await assertFails(deleteDoc(doc(other, "buyerPreferences", "buyer-1")));
+    await assertSucceeds(deleteDoc(doc(buyer, "buyerPreferences", "buyer-1")));
+    await setDoc(doc(buyer, "buyerPreferences", "buyer-1"), preference);
     await assertFails(
       setDoc(doc(other, "buyerPreferences", "buyer-1"), {
         ...preference,

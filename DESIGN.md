@@ -1,4 +1,4 @@
-# FoodLink Design System
+# Sisaniaga Design System
 
 ## North star
 
