@@ -25,13 +25,16 @@ service cloud.firestore {
       allow create: if isActive() && !isAdmin()
         && request.resource.data.sellerId == request.auth.uid
         && request.resource.data.status == 'available'
-        && request.resource.data.quantity > 0
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.category is string && request.resource.data.category.size() > 0
+        && request.resource.data.unit is string && request.resource.data.unit.size() > 0
+        && request.resource.data.quantity is number && request.resource.data.quantity > 0
         && request.resource.data.remainingQuantity == request.resource.data.quantity
         && request.resource.data.price >= 0
         && request.resource.data.get('condition', 'new') in ['new', 'used', 'damaged'];
       // The owner may edit name, condition, price and quantity of a live listing.
       // remainingQuantity moves with quantity, so the amount already sold never changes.
-      allow update: if isActive()
+      allow update: if isActive() && !isAdmin()
         && resource.data.sellerId == request.auth.uid
         && resource.data.status == 'available'
         && request.resource.data.diff(resource.data).affectedKeys()
@@ -79,7 +82,7 @@ service cloud.firestore {
         && request.resource.data.get('status', 'active') == 'active';
       // Users edit their own profile but not their role or status; admins change
       // only the role or status of other users (so an admin cannot lock themselves out).
-      allow update: if request.auth != null && (
+      allow update: if isActive() && (
         (request.auth.uid == userId
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status']))
         || (isAdmin() && request.auth.uid != userId
@@ -89,7 +92,7 @@ service cloud.firestore {
     }
     // Price records train the price suggestion model (src/pricing.js).
     match /priceRecords/{recordId} {
-      allow read: if request.auth != null;
+      allow read: if isActive();
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly(['category', 'unit', 'condition', 'quantity', 'pricePerUnit', 'source', 'createdAt'])
         && request.resource.data.category is string
@@ -132,8 +135,9 @@ service cloud.firestore {
         && request.resource.data.quantity > 0
         && request.resource.data.quantity <= get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.remainingQuantity
         && request.resource.data.total == request.resource.data.unitPrice * request.resource.data.quantity
+        && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.lastOrderId == orderId
         && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.remainingQuantity == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.remainingQuantity - request.resource.data.quantity;
-      allow read: if request.auth != null
+      allow read: if isActive()
         && (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid || isAdmin());
       allow update: if isActive() && !isAdmin()
         && resource.data.status == 'confirmed'
@@ -224,7 +228,7 @@ service cloud.firestore {
         && request.resource.data.filters.from is string && request.resource.data.filters.to is string;
     }
     match /groupBuys/{groupBuyId} {
-      allow read: if request.auth != null;
+      allow read: if isActive();
       allow create: if isActive() && !isAdmin()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.status == 'open'

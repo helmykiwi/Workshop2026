@@ -1,6 +1,6 @@
-# Workshop2026 — FoodLink
+# Workshop2026 — Sisaniaga
 
-FoodLink is a circular-supply marketplace for Malaysian SMEs. Businesses list surplus stock, discover nearby supply, reserve items, join group buys, and review transactions.
+Sisaniaga is a circular-supply marketplace for Malaysian SMEs. Businesses list surplus stock, discover nearby supply, reserve items, join group buys, and review transactions.
 
 Live site: https://workshop2026-foodlink.web.app/
 
@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-`npm run dev` uses the FoodLink Firebase project. For local-only development, the Firebase emulator setup keeps data separate from live users:
+`npm run dev` uses the Sisaniaga Firebase project. For local-only development, the Firebase emulator setup keeps data separate from live users:
 
 ```bash
 npm run emulators   # Auth, Firestore and Storage at 127.0.0.1
@@ -23,7 +23,7 @@ npm run dev:emu     # app connected to the local emulators
 
 The Admin page lets administrators manage user roles and access, remove listings, review stock by category, manage material categories, and maintain price records. A price suggestion is enabled only after the category and unit have enough real price records; it is a simple regression estimate, not an AI prediction.
 
-To appoint the first administrator, use a trusted Firebase service account and run `node scripts/make-admin.mjs <existing-account-email>`. This only updates the matching FoodLink profile's role and status. After that, admins can grant or remove admin access in the dashboard.
+To appoint the first administrator, use a trusted Firebase service account and run `node scripts/make-admin.mjs <existing-account-email>`. This only updates the matching Sisaniaga profile's role and status. After that, admins can grant or remove admin access in the dashboard.
 
 ## Firebase
 
@@ -31,7 +31,7 @@ To appoint the first administrator, use a trusted Firebase service account and r
 - Firestore stores profiles, listings, orders, group buys, categories, price records, business locations, enquiries, buyer preferences, and saved reports.
 - Hosting serves the production Vite build; App Check remains enabled for the live app.
 
-Deploy to FoodLink explicitly with `npm run build && npx firebase deploy --project workshop2026-foodlink --only hosting,firestore`.
+Deploy to Sisaniaga explicitly with `npm run build && npx firebase deploy --project workshop2026-foodlink --only hosting,firestore`.
 
 ## Workshop modules
 

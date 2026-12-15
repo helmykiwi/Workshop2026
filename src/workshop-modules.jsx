@@ -16,8 +16,8 @@ import { changeOrder, summarizeReport } from "./workshop-data";
 import { recommendBuyers } from "./ai";
 
 const money = (n) =>
-  `RM ${Number(n || 0).toLocaleString("en-MY", { minimumFractionDigits: 2 })}`;
-const rows = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  `RM ${Number(n || 0).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const rows = (s) => s.docs.map((d) => ({ ...d.data(), id: d.id }));
 const Field = ({ label, children }) => {
   const id = React.useId();
   return (
@@ -699,7 +699,8 @@ export function Reports({ user, profile, categories, ping }) {
     ],
     [purchases.data, sales.data],
   );
-  const report = summarizeReport(listings.data, orders, filters);
+  const report = summarizeReport(listings.data, orders, filters, admin ? null : user.uid);
+  const invalidDates = Boolean(filters.from && filters.to && filters.from > filters.to);
   const areas = report.inventory.reduce(
     (out, l) => ({
       ...out,
@@ -714,6 +715,7 @@ export function Reports({ user, profile, categories, ping }) {
     listings.error || purchases.error || sales.error || enquiries.error;
   async function save(e) {
     e.preventDefault();
+    if (invalidDates || !name.trim()) return;
     setBusy(true);
     try {
       const data = {
@@ -824,7 +826,7 @@ export function Reports({ user, profile, categories, ping }) {
             disabled={
               busy ||
               !name.trim() ||
-              (!!filters.from && !!filters.to && filters.from > filters.to)
+              invalidDates
             }
           >
             Save report
@@ -832,7 +834,7 @@ export function Reports({ user, profile, categories, ping }) {
           <button
             type="button"
             className="button"
-            disabled={loading || !!error}
+            disabled={loading || !!error || invalidDates}
             onClick={() => window.print()}
           >
             Print / save PDF
@@ -862,7 +864,7 @@ export function Reports({ user, profile, categories, ping }) {
           )}
         </div>
       </form>
-      {loading ? (
+      {invalidDates ? <p role="alert">Choose an end date on or after the start date.</p> : loading ? (
         <p role="status">Loading report records…</p>
       ) : (
         !error && (
@@ -874,6 +876,10 @@ export function Reports({ user, profile, categories, ping }) {
               {filters.to || "Today"} (UTC)
             </p>
             <dl className="report-totals">
+              <div>
+                <dt>Completed sales</dt>
+                <dd>{money(report.completedSales)}</dd>
+              </div>
               <div>
                 <dt>Non-cancelled order value</dt>
                 <dd>{money(report.sales)}</dd>

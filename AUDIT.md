@@ -1,0 +1,34 @@
+# Sisaniaga functional audit
+
+15 December 2026 · Branch feature/sisaniaga · Based on e802bfb (PR #3)
+
+The release candidate includes both phases. The production landing page returned HTTP 200 with the previous FoodLink title. Production accounts, orders, rules, hosting and stored photos were left unchanged.
+
+## Evidence by module
+
+| Module | Verified in local Chrome | Automated coverage and remaining checks |
+| --- | --- | --- |
+| User management | Email login, onboarding screen, edit business name, admin promotion and removal, deactivation and reactivation observed in a second browser session | Rules cover profile creation, self-promotion, role and status changes. Complete a fresh signup and Google sign-in on staging. Deactivation retains the Auth identity and public content. |
+| Listings and inventory | Published a text listing, found it in Sales, renamed it, deleted it and confirmed the row disappeared | Rules cover ownership, quantity and stock preservation. Verify image upload, removal of orphaned files and AI analysis separately. Category agreement compares saved choices with AI suggestions, not independently verified accuracy. |
+| Marketplace and orders | Buyer reserved Grade B tomatoes and changed quantity to 3 kg. Seller marked collection. Reports showed RM 8.40 at RM 2.80/kg. | Tests cover overselling, single stock deduction per order, cancellation, replay and deleted listings. Buyer preference ownership tested. Live recommendation quality unverified. Orders have cancellation and collection states. No payment processor is involved. |
+| Map and communication | Published, changed and removed a pickup point. Sent, edited, read and deleted an enquiry across two sessions. | Rules cover coordinates, participant access and immutable ownership. Map tiles and accuracy of real addresses need a network check. Published locations are public. |
+| Reporting and administration | Created, renamed and deleted saved filters. Generated a PDF. Completed mass and estimated waste were 3 kg for one exchanged listing. Admin dashboard and role/status controls opened. | Tests cover report privacy, category CRUD permissions, price records, date and category filters, order status, unit separation, historical orders and seller revenue. PDF generation was checked without reviewing every printed layout. |
+
+## Corrections and interpretation
+
+- Reservations now check for changed price and listing details. Firestore binds each new order to its own stock adjustment. Existing order changes still use transactions.
+- Completed sales count only the seller's collected orders for members and all collected orders for admins. Non-cancelled value also includes reservations and personal purchases. Neither metric confirms payment.
+- Reports use UTC creation dates. Reversed ranges block saving and printing. Stock is current stock for listings created in the selected window, not a historical balance. Impact uses completed kg only. Estimates assume that mass would otherwise have been discarded.
+- Profile changes now follow live account state. Profile saves send editable fields only. Disabled accounts retain access to their own status. Owners can remove group buys, and membership updates use atomic array union.
+- The landing page now shows actual stock and separate paths to browse and sign up. No horizontal page overflow was detected at 360, 390, 768 and 1366 pixels on the landing page or at 360 and 1366 on the seller and admin navigation pages.
+
+## Remaining release checks
+
+1. Test Google OAuth, App Check, Firebase Storage and live AI calls on staging with approved test accounts. Confirm supported model availability, upload rejection, photo replacement and cleanup after deletion. Storage rules currently check ownership and file properties independently of profile deactivation.
+2. Category usage checks run in the admin interface. Firestore does not enforce cross-collection reference counts. Concurrent changes can leave stale category names. Introduce transactional reference tracking before treating this as a database guarantee.
+3. Group deadline checks are in the UI. Validate deadlines server-side for strict enforcement. Test concurrent reservations under load and fractional quantities for rounding at the chosen business precision.
+4. Verify keyboard and screen-reader flows, mobile Safari, printed page breaks, and large catalogs. Several screens subscribe to whole collections. Measure reads and introduce pagination as the catalog grows.
+
+## Repeatable checks
+
+Run npm ci, npm run build, npx vitest run src and npm run test:rules with Java 21. The build succeeded with warnings. Eight unit tests and 24 Firestore emulator tests passed. Browser checks used disposable local accounts and seeded data. Do not seed production.

@@ -1,5 +1,5 @@
 {
-  "_note": "Illustrative sample records for local emulator work only. Do not write this example data into the live FoodLink project.",
+  "_note": "Illustrative sample records for local emulator work only. Do not write this example data into the live Sisaniaga project.",
   "samplePassword": "abc123",
   "categories": {
     "sample-cat-packaging": { "name": "Packaging", "active": true, "priceModel": true },

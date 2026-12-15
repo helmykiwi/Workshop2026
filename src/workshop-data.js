@@ -43,7 +43,7 @@ export async function changeOrder(db, orderId, change) {
   });
 }
 
-export function summarizeReport(listings, orders, filters = {}) {
+export function summarizeReport(listings, orders, filters = {}, sellerId = null) {
   const eligible = (record) => {
     const date = record.createdAt?.toDate?.()?.toISOString().slice(0, 10) || "";
     return (
@@ -82,6 +82,9 @@ export function summarizeReport(listings, orders, filters = {}) {
     inventory,
     stock,
     byStatus,
+    completedSales: completed
+      .filter(o => !sellerId || o.sellerId === sellerId)
+      .reduce((sum, o) => sum + Number(o.total || 0), 0),
     sales: selected
       .filter((o) => o.status !== "cancelled")
       .reduce((n, o) => n + Number(o.total || 0), 0),
