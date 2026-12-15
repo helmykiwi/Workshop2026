@@ -533,3 +533,12 @@ describe("Admin moderation", () => {
   await assertSucceeds(deleteDoc(doc(db,"groupBuys","g")));
  });
 });
+
+describe("Permanently deleted identities",()=>{
+ it("blocks stale tokens from rebuilding a profile or publishing stock",async()=>{
+  await environment.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"deletedAccounts","removed"),{state:"completed"}));
+  const db=environment.authenticatedContext("removed").firestore();
+  await assertFails(setDoc(doc(db,"users","removed"),{role:"user",status:"active"}));
+  await assertFails(setDoc(doc(db,"listings","revived"),{...listing,sellerId:"removed"}));
+ });
+});

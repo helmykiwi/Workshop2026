@@ -1,0 +1,1 @@
+{"name":"sisaniaga-functions","private":true,"engines":{"node":"22"},"main":"index.js","scripts":{"test":"node --test"},"dependencies":{"firebase-admin":"^13.6.0","firebase-functions":"^6.6.0"}}

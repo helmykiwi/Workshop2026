@@ -81,6 +81,7 @@ service cloud.firestore {
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
       // Users create their own profile as a plain active user, never as admin.
       allow create: if request.auth != null && request.auth.uid == userId
+        && !exists(/databases/$(database)/documents/deletedAccounts/$(userId))
         && request.resource.data.get('role', 'user') == 'user'
         && request.resource.data.get('status', 'active') == 'active';
       // Users edit their own profile but not their role or status; admins change

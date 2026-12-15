@@ -44,3 +44,13 @@ The Price data panel and regression price suggestion have been removed from the 
 Live backend calls succeeded for image listing analysis, image search, buyer recommendations, supply recommendations and unit price estimation. These tests used a temporary registered App Check debug token, which was revoked after testing. Normal reCAPTCHA attestation failed in automated headless Chrome. Normal-browser attestation remains a separate verification requirement. App Check enforcement was preserved.
 
 Validation includes 12 application/unit tests, 28 Firestore rules tests, a production build, admin tab/search checks and seller price-button rendering in Chrome. Desktop and 390px layouts were checked. Database rules protect admin creation/editing and deleted account access.
+
+## Permanent account deletion backend (pending deployment)
+
+The deleteUserAccount callable checks the caller's current active admin role and rejects self-deletion. It blocks the target's app access, disables the Auth identity, revokes refresh tokens, deletes Firebase Auth, then removes the profile, business location, buyer preferences, owned listings, owned group buys and saved reports. Orders and enquiries are retained as historical transaction records. Uploaded Storage objects are not removed by this function.
+
+A deletedAccounts marker prevents stale ID tokens from recreating the removed profile. Auth deletion and database cleanup are retryable because an already-missing Auth identity is accepted. Removing an account is irreversible. New signup can create a fresh identity.
+
+Five backend tests, 12 application tests and 29 Firestore rules tests pass. Deployment was attempted and rejected by Firebase because workshop2026-foodlink is on the Spark plan. Blaze is required for Cloud Functions and Artifact Registry. Available Cloud Billing accounts were all closed. The callable and the matching browser changes have not been deployed. The live Delete action retains its previous behavior until billing is enabled and this release is deployed.
+
+After activating billing, deploy functions:admin first, then firestore and hosting from this branch. Verify deletion with a disposable account before using it on a real account.
