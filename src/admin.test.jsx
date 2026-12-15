@@ -13,9 +13,9 @@ it("opens administration with Azim's four sections and no trading shortcuts", ()
   const html = renderToStaticMarkup(
     <Workspace user={user} profile={{ role: "admin", name: "Admin" }} market={{ items }} categories={[]} />,
   );
-  for (const tab of ["Users", "Listings", "Categories", "Price data"])
+  for (const tab of ["Users", "Listings", "Categories", "Group buys"])
     expect(html).toContain('>' + tab + '<');
-  expect(html).not.toMatch(/List surplus|Group buys|My purchases/);
+  expect(html).not.toMatch(/List surplus|Price data|My purchases/);
 });
 
 it.each(["member", "seller"])("renders read-only admin cards for %s listings", sellerId => {

@@ -2,6 +2,7 @@ import "@fontsource/manrope/400.css";
 import "@fontsource/manrope/600.css";
 import "@fontsource/manrope/800.css";
 import "@fontsource/ibm-plex-mono/400.css";
+import Admin from "./admin-console";
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -61,8 +62,8 @@ import {
   X,
 } from "lucide-react";
 import { auth, db, storage } from "./firebase";
-import { analyseListingImage, analyseSearchImage, recommendSupplies } from "./ai";
-import { buildModels, CONDITIONS, MIN_RECORDS, suggestPrice } from "./pricing";
+import { analyseListingImage, analyseSearchImage, recommendSupplies, suggestListingPrice } from "./ai";
+import { CONDITIONS } from "./pricing";
 import "./styles.css";
 import { OrderDesk, Connections, Reports, BuyerPreferences, BuyerMatches } from "./workshop-modules";
 
@@ -92,19 +93,7 @@ function useCategories() {
 const units = ["kg", "L", "packs", "units"];
 const conditionLabel = { new: "New", used: "Used", damaged: "Damaged / seconds" };
 // Live price records for the price suggestion model (signed-in users only).
-function usePriceRecords() {
-  const [records, setRecords] = useState([]);
-  useEffect(
-    () =>
-      onSnapshot(
-        collection(db, "priceRecords"),
-        (s) => setRecords(s.docs.map((d) => ({ ...d.data(), id: d.id }))),
-        () => setRecords([]),
-      ),
-    [],
-  );
-  return records;
-}
+
 const regions = [
   "Johor",
   "Kedah",
@@ -243,7 +232,7 @@ function App() {
         };
         next.region = normalizeRegion(next.region);
         setProfile(next);
-        setNeedsOnboarding(!next.onboarded && next.status !== "deactivated");
+        setNeedsOnboarding(!next.onboarded && !["deactivated","deleted"].includes(next.status));
       }, () => setProfileError(true));
     });
     return () => {
@@ -336,7 +325,7 @@ function App() {
           profile={profile}
           complete={completeOnboarding}
         />
-      ) : user && profile?.status === "deactivated" ? (
+      ) : user && ["deactivated","deleted"].includes(profile?.status) ? (
         <main className="auth-loading" role="alert">
           <Brand />
           <span>
@@ -1495,8 +1484,8 @@ function ListingCard({ item, index, action, publicMode, owner = false }) {
   );
 }
 function Sell({ user, profile, ping, go, categories }) {
-  const cats = useCats(),
-    priceRecords = usePriceRecords();
+  const cats = useCats();
+  const [priceAI,setPriceAI]=useState(null),[pricingAI,setPricingAI]=useState(false);
   const [f, setF] = useState({
       name: "",
       category: cats[0],
@@ -1544,11 +1533,6 @@ function Sell({ user, profile, ping, go, categories }) {
       setAnalysing(false);
     }
   }
-  const priced = categories.some((c) => c.name === f.category && c.priceModel),
-    suggestion = useMemo(
-      () => (priced ? suggestPrice(priceRecords, f) : null),
-      [priced, priceRecords, f.category, f.unit, f.condition, f.quantity],
-    );
   async function submit(e) {
     e.preventDefault();
     setSaving(true);
@@ -1669,40 +1653,17 @@ function Sell({ user, profile, ping, go, categories }) {
               onChange={(e) => setF({ ...f, price: e.target.value })}
             />
           </Field>
-          {priced && (
-            <div className="ai-note" aria-live="polite">
-              <Sparkles />
-              <div>
-                {suggestion ? (
-                  <>
-                    <b>
-                      Suggested RM {suggestion.low.toFixed(2)}–{suggestion.high.toFixed(2)} per {f.unit}
-                    </b>
-                    <small>
-                      Estimate RM {suggestion.price.toFixed(2)} from {suggestion.n} price records; typical
-                      error (MAE) RM {suggestion.mae.toFixed(2)}. You can still set your own price.
-                    </small>
-                    <button
-                      type="button"
-                      className="text-link"
-                      onClick={() => setF({ ...f, price: suggestion.price })}
-                    >
-                      Use suggestion
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <b>Price suggestion</b>
-                    <small>
-                      {Number(f.quantity) > 0
-                        ? `Not enough price records yet for ${f.category} sold in ${f.unit} (needs ${MIN_RECORDS}).`
-                        : "Enter a quantity to get a suggested price."}
-                    </small>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
+
+          <div className="ai-note"><div>
+          <button type="button" disabled={pricingAI || !f.name.trim() || !(Number(f.quantity)>0)} onClick={async()=>{
+            setPricingAI(true);setPriceAI(null);
+            try {const result=await suggestListingPrice(f);setPriceAI(result);setF(previous=>({...previous,price:result.price}));}
+            catch(e){ping(e.message||"AI price suggestion unavailable. Try again.");}
+            finally{setPricingAI(false)}
+          }}>{pricingAI?"Estimating price…":"Suggest price with AI"}</button>
+          {priceAI&&<p>AI estimate RM {priceAI.price.toFixed(2)} per {f.unit}. {priceAI.reason}</p>}
+          <small>Review the estimate before publishing. You can adjust the price.</small>
+          </div></div>
         </section>
         <aside className="listing-photo-panel">
           <b>Listing photo</b>
@@ -2333,588 +2294,6 @@ function Reserve({ item, user, profile, ping, close }) {
   );
 }
 
-function Admin({ user, categories, ping }) {
-  const [tab, setTab] = useState("Users"),
-    [users, setUsers] = useState([]),
-    [listings, setListings] = useState([]),
-    [orders, setOrders] = useState([]),
-    [busy, setBusy] = useState(""),
-    [newCat, setNewCat] = useState(""),
-    priceRecords = usePriceRecords(),
-    [rec, setRec] = useState({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" });
-  const models = useMemo(() => buildModels(priceRecords), [priceRecords]),
-    pricedCats = categories.filter((c) => c.priceModel).map((c) => c.name);
-  useEffect(() => {
-    const keep = (set) => (s) => set(s.docs.map((d) => ({ ...d.data(), id: d.id })));
-    const stops = [
-      onSnapshot(collection(db, "users"), keep(setUsers), () => setUsers([])),
-      onSnapshot(collection(db, "listings"), keep(setListings), () => setListings([])),
-      onSnapshot(collection(db, "orders"), keep(setOrders), () => setOrders([])),
-    ];
-    return () => stops.forEach((stop) => stop());
-  }, []);
-  async function run(id, action, done, failed) {
-    setBusy(id);
-    try {
-      await action();
-      ping(done);
-    } catch {
-      ping(failed);
-    } finally {
-      setBusy("");
-    }
-  }
-  const roleOf = (u) => u.role || "user",
-    statusOf = (u) => u.status || "active",
-    sellerIds = new Set(listings.map((l) => l.sellerId)),
-    buyerIds = new Set(orders.map((o) => o.buyerId));
-  const setUser = (u, change, done) =>
-    run(
-      u.id,
-      () => updateDoc(doc(db, "users", u.id), { ...change, updatedAt: serverTimestamp() }),
-      done,
-      "That change could not be saved.",
-    );
-  const setCategory = (c, change, done) =>
-    run(
-      c.id,
-      () => updateDoc(doc(db, "categories", c.id), change),
-      done,
-      "The category could not be updated.",
-    );
-  function addCategory(e) {
-    e.preventDefault();
-    const name = newCat.trim();
-    if (!name) return;
-    if (categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
-      ping("That category already exists.");
-      return;
-    }
-    run(
-      "new-cat",
-      async () => {
-        await addDoc(collection(db, "categories"), { name, active: true, priceModel: false });
-        setNewCat("");
-      },
-      `Category "${name}" added.`,
-      "The category could not be added.",
-    );
-  }
-  const addDefaults = () =>
-    run(
-      "defaults",
-      () =>
-        Promise.all(
-          defaultCats.map((name) =>
-            addDoc(collection(db, "categories"), {
-              name,
-              active: true,
-              // Proposal: price suggestions for packaging, raw material and scrap.
-              priceModel: ["Packaging", "Raw material", "Industrial waste"].includes(name),
-            }),
-          ),
-        ),
-      "Default categories added.",
-      "The default categories could not be added.",
-    );
-  function saveRecord(e) {
-    e.preventDefault();
-    const { id, ...fields } = rec,
-      data = {
-        category: fields.category || pricedCats[0] || categories[0]?.name || "",
-        unit: fields.unit,
-        condition: fields.condition,
-        quantity: Number(fields.quantity),
-        pricePerUnit: Number(fields.pricePerUnit),
-        source: fields.source.trim(),
-        createdAt: fields.createdAt || serverTimestamp(),
-      };
-    run(
-      "record",
-      async () => {
-        await (id ? setDoc(doc(db, "priceRecords", id), data) : addDoc(collection(db, "priceRecords"), data));
-        setRec({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" });
-      },
-      id ? "Price record updated." : "Price record added.",
-      "The price record could not be saved.",
-    );
-  }
-  function exportCsv() {
-    const cols = ["category", "unit", "condition", "quantity", "pricePerUnit", "source"],
-      cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`,
-      csv = [cols.join(","), ...priceRecords.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\n"),
-      a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = "price_records.csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-  function renameCategory(c) {
-    const name = prompt("New category name", c.name)?.trim();
-    if (!name || name === c.name) return;
-    if (categories.some(other => other.id !== c.id && other.name.toLowerCase() === name.toLowerCase()))
-      return ping("That category already exists.");
-    setCategory(c, { name }, "Category renamed.");
-  }
-  return (
-    <main className="workspace-page">
-      <PageHead title="Admin" text="Manage users, listings and material categories." />
-      <div className="filters workspace-filters" role="tablist" aria-label="Admin sections">
-        {["Users", "Listings", "Categories", "Price data"].map((x) => (
-          <button
-            key={x}
-            role="tab"
-            aria-selected={tab === x}
-            className={tab === x ? "active" : ""}
-            onClick={() => setTab(x)}
-          >
-            {x}
-          </button>
-        ))}
-      </div>
-      {tab === "Users" && (
-        <>
-          <section className="sales-summary" aria-label="Users by role and status">
-            <article>
-              <span>Users</span>
-              <strong>{users.length}</strong>
-              <small>
-                {users.filter((u) => roleOf(u) === "admin").length} admin ·{" "}
-                {users.filter((u) => roleOf(u) === "user").length} user
-              </small>
-            </article>
-            <article>
-              <span>Status</span>
-              <strong>{users.filter((u) => statusOf(u) === "active").length} active</strong>
-              <small>{users.filter((u) => statusOf(u) === "deactivated").length} deactivated</small>
-            </article>
-            <article>
-              <span>Acting as</span>
-              <strong>{sellerIds.size} sellers</strong>
-              <small>{buyerIds.size} buyers (users with a listing / an order)</small>
-            </article>
-          </section>
-          <section className="seller-orders">
-            <PanelHead
-              title="All users"
-              text="Grant or remove admin access, and deactivate accounts."
-              side={`${users.length} USERS`}
-            />
-            <div className="seller-order-table-wrap">
-              <table className="seller-order-table">
-                <thead>
-                  <tr>
-                    <th scope="col">User</th>
-                    <th scope="col">Role</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Activity</th>
-                    <th scope="col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((u) => (
-                    <tr key={u.id}>
-                      <td>
-                        <b>{u.businessName || u.name || "Unnamed"}</b>
-                        <br />
-                        <small>{u.email}</small>
-                      </td>
-                      <td>{roleOf(u)}</td>
-                      <td>{statusOf(u)}</td>
-                      <td>
-                        {[sellerIds.has(u.id) && "seller", buyerIds.has(u.id) && "buyer"]
-                          .filter(Boolean)
-                          .join(", ") || "-"}
-                      </td>
-                      <td>
-                        {u.id === user.uid ? (
-                          <small>You</small>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="text-link"
-                              disabled={busy === u.id}
-                              onClick={() =>
-                                roleOf(u) === "admin"
-                                  ? setUser(u, { role: "user" }, "Admin access removed.")
-                                  : setUser(u, { role: "admin" }, "User is now an admin.")
-                              }
-                            >
-                              {roleOf(u) === "admin" ? "Remove admin" : "Make admin"}
-                            </button>{" "}
-                            <button
-                              type="button"
-                              className="text-danger"
-                              disabled={busy === u.id}
-                              onClick={() =>
-                                statusOf(u) === "active"
-                                  ? confirm(`Deactivate ${u.businessName || u.name || u.email}?`) &&
-                                    setUser(u, { status: "deactivated" }, "Account deactivated.")
-                                  : setUser(u, { status: "active" }, "Account reactivated.")
-                              }
-                            >
-                              {statusOf(u) === "active" ? "Deactivate" : "Reactivate"}
-                            </button>
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      )}
-      {tab === "Listings" && (
-        <section className="seller-orders">
-          <PanelHead
-            title="All listings"
-            text="Remove listings that break the marketplace rules."
-            side={`${listings.length} LISTINGS`}
-          />
-          <div className="seller-order-table-wrap">
-            <table className="seller-order-table" aria-label="Stock level per category">
-              <thead>
-                <tr>
-                  <th scope="col">Category</th>
-                  <th scope="col">Live listings</th>
-                  <th scope="col">Stock available</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(
-                  listings
-                    .filter((l) => l.status === "available")
-                    .reduce((acc, l) => {
-                      const key = l.category || "Uncategorised";
-                      acc[key] ||= { count: 0, stock: Object.create(null) };
-                      acc[key].count++;
-                      acc[key].stock[l.unit] = (acc[key].stock[l.unit] || 0) + Number(l.remainingQuantity ?? l.quantity ?? 0);
-                      return acc;
-                    }, Object.create(null)),
-                )
-                  .sort(([a], [b]) => a.localeCompare(b))
-                  .map(([category, v]) => (
-                    <tr key={category}>
-                      <td><b>{category}</b></td>
-                      <td>{v.count}</td>
-                      <td>{Object.entries(v.stock).map(([u, q]) => `${q} ${u}`).join(", ")}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-          {listings.length ? (
-            <div className="seller-order-table-wrap">
-              <table className="seller-order-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Item</th>
-                    <th scope="col">Seller</th>
-                    <th scope="col">Category</th>
-                    <th scope="col">Stock</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {listings.map((l) => (
-                    <tr key={l.id}>
-                      <td><b>{l.name}</b></td>
-                      <td>{l.business}</td>
-                      <td>{l.category}</td>
-                      <td>{l.remainingQuantity ?? l.quantity} {l.unit}</td>
-                      <td>{l.status}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="text-danger"
-                          disabled={busy === l.id}
-                          onClick={() =>
-                            confirm(`Remove "${l.name}" by ${l.business}? This cannot be undone.`) &&
-                            run(
-                              l.id,
-                              () => deleteDoc(doc(db, "listings", l.id)),
-                              "Listing removed.",
-                              "The listing could not be removed.",
-                            )
-                          }
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <Empty icon={Package} title="No listings" text="Listings from every business appear here." />
-          )}
-        </section>
-      )}
-      {tab === "Price data" && (
-        <section className="seller-orders">
-          <PanelHead
-            title="Price model"
-            text={`One model per category and unit. MAE is the leave-one-out mean absolute error; a group needs ${MIN_RECORDS} records.`}
-            side={`${priceRecords.length} RECORDS`}
-          />
-          <div className="seller-order-table-wrap">
-            <table className="seller-order-table" aria-label="Price model accuracy">
-              <thead>
-                <tr>
-                  <th scope="col">Category</th>
-                  <th scope="col">Unit</th>
-                  <th scope="col">Records</th>
-                  <th scope="col">MAE (RM)</th>
-                  <th scope="col">Coefficients</th>
-                </tr>
-              </thead>
-              <tbody>
-                {models.map((m) => (
-                  <tr key={`${m.category}|${m.unit}`}>
-                    <td><b>{m.category}</b></td>
-                    <td>{m.unit}</td>
-                    <td>{m.n}</td>
-                    <td>{m.mae == null ? `needs ${Math.max(0, MIN_RECORDS - m.n)} more` : m.mae.toFixed(3)}</td>
-                    <td>
-                      <small>
-                        {m.model
-                          ? m.model.cols
-                              .map((j, i) => `${["intercept", "used", "damaged", "ln(qty)"][j]} ${m.model.coef[i].toFixed(3)}`)
-                              .join(" · ")
-                          : "-"}
-                      </small>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <PanelHead
-            title={rec.id ? "Edit price record" : "Add price record"}
-            text="Use real prices from public listings or supplier quotes, and note the source."
-          />
-          <form className="form-grid two" onSubmit={saveRecord}>
-            <Field label="Category">
-              <select
-                value={rec.category || pricedCats[0] || categories[0]?.name || ""}
-                onChange={(e) => setRec({ ...rec, category: e.target.value })}
-              >
-                {(pricedCats.length ? pricedCats : categories.map((c) => c.name)).map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Unit">
-              <select value={rec.unit} onChange={(e) => setRec({ ...rec, unit: e.target.value })}>
-                {units.map((u) => (
-                  <option key={u}>{u}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Condition">
-              <select value={rec.condition} onChange={(e) => setRec({ ...rec, condition: e.target.value })}>
-                {CONDITIONS.map((c) => (
-                  <option key={c} value={c}>{conditionLabel[c]}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Quantity">
-              <input required type="number" min="0.01" step="any" value={rec.quantity} onChange={(e) => setRec({ ...rec, quantity: e.target.value })} />
-            </Field>
-            <Field label="Price per unit (RM)">
-              <input required type="number" min="0" step="0.01" value={rec.pricePerUnit} onChange={(e) => setRec({ ...rec, pricePerUnit: e.target.value })} />
-            </Field>
-            <Field label="Source">
-              <input value={rec.source} onChange={(e) => setRec({ ...rec, source: e.target.value })} placeholder="e.g. public listing, supplier quote" />
-            </Field>
-            <button className="button ink small" disabled={busy === "record" || !categories.length}>
-              {rec.id ? "Save record" : "Add record"}
-            </button>
-            {rec.id && (
-              <button type="button" className="text-link" onClick={() => setRec({ category: "", unit: "kg", condition: "new", quantity: "", pricePerUnit: "", source: "" })}>
-                Cancel edit
-              </button>
-            )}
-          </form>
-          {!categories.length && <small>Save categories first (Categories tab).</small>}
-          <PanelHead
-            title="Price records"
-            text="Training data for the price suggestion."
-            side={
-              <button type="button" className="text-link" onClick={exportCsv} disabled={!priceRecords.length}>
-                Export CSV
-              </button>
-            }
-          />
-          {priceRecords.length ? (
-            <div className="seller-order-table-wrap">
-              <table className="seller-order-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Category</th>
-                    <th scope="col">Unit</th>
-                    <th scope="col">Condition</th>
-                    <th scope="col">Quantity</th>
-                    <th scope="col">RM / unit</th>
-                    <th scope="col">Source</th>
-                    <th scope="col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...priceRecords]
-                    .sort((a, b) => `${a.category}${a.unit}`.localeCompare(`${b.category}${b.unit}`) || a.quantity - b.quantity)
-                    .map((r) => (
-                      <tr key={r.id}>
-                        <td>{r.category}</td>
-                        <td>{r.unit}</td>
-                        <td>{conditionLabel[r.condition] || r.condition}</td>
-                        <td>{r.quantity}</td>
-                        <td>{Number(r.pricePerUnit).toFixed(2)}</td>
-                        <td><small>{r.source || "-"}</small></td>
-                        <td>
-                          <button
-                            type="button"
-                            className="text-link"
-                            onClick={() => setRec({ ...r, quantity: String(r.quantity), pricePerUnit: String(r.pricePerUnit), source: r.source || "" })}
-                          >
-                            Edit
-                          </button>{" "}
-                          <button
-                            type="button"
-                            className="text-danger"
-                            disabled={busy === r.id}
-                            onClick={() =>
-                              confirm("Delete this price record?") &&
-                              run(r.id, () => deleteDoc(doc(db, "priceRecords", r.id)), "Price record deleted.", "The price record could not be deleted.")
-                            }
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <Empty icon={CircleDollarSign} title="No price records yet" text="Add at least five records per category and unit to turn on price suggestions." />
-          )}
-        </section>
-      )}
-      {tab === "Categories" && (
-        <section className="seller-orders">
-          <PanelHead
-            title="Material categories"
-            text="Sellers pick from active categories. Price suggestions apply to categories marked for the price model."
-            side={`${categories.length} CATEGORIES`}
-          />
-          <form className="form-grid two" onSubmit={addCategory}>
-            <Field label="New category">
-              <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="e.g. Scrap metal" />
-            </Field>
-            <button className="button ink small" disabled={busy === "new-cat" || !newCat.trim()}>
-              <Plus /> Add category
-            </button>
-          </form>
-          {categories.length ? (
-            <div className="seller-order-table-wrap">
-              <table className="seller-order-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Name</th>
-                    <th scope="col">Listings</th>
-                    <th scope="col">Active</th>
-                    <th scope="col">Price model</th>
-                    <th scope="col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...categories]
-                    .sort((a, b) => a.name.localeCompare(b.name))
-                    .map((c) => {
-                      const used = listings.filter((l) => l.category === c.name).length;
-                      return (
-                        <tr key={c.id}>
-                          <td><b>{c.name}</b></td>
-                          <td>{used}</td>
-                          <td>
-                            <input
-                              type="checkbox"
-                              aria-label={`${c.name} active`}
-                              checked={c.active !== false}
-                              disabled={busy === c.id}
-                              onChange={(e) => setCategory(c, { active: e.target.checked }, "Category updated.")}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="checkbox"
-                              aria-label={`${c.name} uses price model`}
-                              checked={!!c.priceModel}
-                              disabled={busy === c.id}
-                              onChange={(e) => setCategory(c, { priceModel: e.target.checked }, "Category updated.")}
-                            />
-                          </td>
-                          <td>
-                            {used || [...orders, ...priceRecords].some(record => record.category === c.name) ? (
-                              <small>In use: untick Active instead</small>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="text-link"
-                                  disabled={busy === c.id}
-                                  onClick={() => renameCategory(c)}
-                                >
-                                  Rename
-                                </button>{" "}
-                                <button
-                                  type="button"
-                                  className="text-danger"
-                                  disabled={busy === c.id}
-                                  onClick={() =>
-                                    confirm(`Delete category "${c.name}"?`) &&
-                                    run(
-                                      c.id,
-                                      () => deleteDoc(doc(db, "categories", c.id)),
-                                      "Category deleted.",
-                                      "The category could not be deleted.",
-                                    )
-                                  }
-                                >
-                                  Delete
-                                </button>
-                              </>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <>
-              <Empty
-                icon={Boxes}
-                title="No categories saved yet"
-                text="The app is using the built-in list. Save it here to start managing categories."
-              />
-              <button className="button ink small" disabled={busy === "defaults"} onClick={addDefaults}>
-                Add default categories
-              </button>
-            </>
-          )}
-        </section>
-      )}
-    </main>
-  );
-}
 const SectionTitle = ({ title, text, side }) => (
   <div className="section-title">
     <div>

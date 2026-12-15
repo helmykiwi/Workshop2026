@@ -32,3 +32,15 @@ The release candidate includes both phases. The production landing page returned
 ## Repeatable checks
 
 Run npm ci, npm run build, npx vitest run src and npm run test:rules with Java 21. The build succeeded with warnings. Eight unit tests and 24 Firestore emulator tests passed. Browser checks used disposable local accounts and seeded data. Do not seed production.
+
+## Admin moderation and AI update
+
+The admin console now provides account search and role/status filters, account creation, profile editing, role changes, and deletion of application access with restoration. Deleted accounts keep their Firebase Auth identity and transaction history. Permanent Auth deletion requires a trusted backend. This project currently has no billing account enabled.
+
+Admins can create listings for active sellers, edit listing details and quantity while preserving reserved stock, and delete listings. Group buys support create, view, edit and delete. Categories support create, view, edit and delete with a current-listing usage check. Self-demotion and self-deletion are blocked. Existing orders are retained after a listing or account is removed.
+
+The Price data panel and regression price suggestion have been removed from the application. Sellers can request a Gemini unit price estimate, review the reason, and adjust it before publishing. The model is gemini-3.5-flash-lite, with JSON responses and a 30-second request timeout.
+
+Live backend calls succeeded for image listing analysis, image search, buyer recommendations, supply recommendations and unit price estimation. These tests used a temporary registered App Check debug token, which was revoked after testing. Normal reCAPTCHA attestation failed in automated headless Chrome. Normal-browser attestation remains a separate verification requirement. App Check enforcement was preserved.
+
+Validation includes 12 application/unit tests, 28 Firestore rules tests, a production build, admin tab/search checks and seller price-button rendering in Chrome. Desktop and 390px layouts were checked. Database rules protect admin creation/editing and deleted account access.

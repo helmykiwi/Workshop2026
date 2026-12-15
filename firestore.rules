@@ -20,6 +20,8 @@ service cloud.firestore {
           || me().get('status', 'active') == 'active');
     }
     match /listings/{listingId} {
+      allow create: if isAdmin() && request.resource.data.sellerId != request.auth.uid && exists(/databases/$(database)/documents/users/$(request.resource.data.sellerId)) && get(/databases/$(database)/documents/users/$(request.resource.data.sellerId)).data.get('role','user') == 'user' && get(/databases/$(database)/documents/users/$(request.resource.data.sellerId)).data.get('status','active') == 'active' && request.resource.data.quantity is number && request.resource.data.quantity > 0 && request.resource.data.remainingQuantity == request.resource.data.quantity && request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.status == 'available';
+      allow update: if isAdmin() && request.resource.data.remainingQuantity == resource.data.remainingQuantity + (request.resource.data.quantity-resource.data.quantity) && request.resource.data.remainingQuantity >= 0 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','category','condition','price','quantity','remainingQuantity']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.category is string && request.resource.data.category.size() > 0 && request.resource.data.condition in ['new','used','damaged'] && request.resource.data.price is number && request.resource.data.price >= 0;
       allow read: if true;
       // Admins run the platform and do not trade.
       allow create: if isActive() && !isAdmin()
@@ -75,6 +77,7 @@ service cloud.firestore {
       allow delete: if (isActive() && resource.data.sellerId == request.auth.uid) || isAdmin();
     }
     match /users/{userId} {
+      allow create: if isAdmin() && userId != request.auth.uid && request.resource.data.role == "user" && request.resource.data.status == "active";
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
       // Users create their own profile as a plain active user, never as admin.
       allow create: if request.auth != null && request.auth.uid == userId
@@ -86,9 +89,9 @@ service cloud.firestore {
         (request.auth.uid == userId
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status']))
         || (isAdmin() && request.auth.uid != userId
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'status', 'updatedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'status', 'updatedAt', 'name', 'businessName', 'phone'])
           && request.resource.data.get('role', 'user') in ['user', 'admin']
-          && request.resource.data.get('status', 'active') in ['active', 'deactivated']));
+          && request.resource.data.get('status', 'active') in ['active', 'deactivated', 'deleted']));
     }
     // Price records train the price suggestion model (src/pricing.js).
     match /priceRecords/{recordId} {
@@ -228,6 +231,9 @@ service cloud.firestore {
         && request.resource.data.filters.from is string && request.resource.data.filters.to is string;
     }
     match /groupBuys/{groupBuyId} {
+      allow create: if isAdmin() && request.resource.data.ownerId == request.auth.uid && request.resource.data.memberIds == [request.auth.uid] && request.resource.data.item is string && request.resource.data.item.size() > 0 && request.resource.data.quantity is number && request.resource.data.quantity > 0 && request.resource.data.status in ['open','closed'];
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item','quantity','unit','deadline','status']) && request.resource.data.item is string && request.resource.data.item.size() > 0 && request.resource.data.quantity is number && request.resource.data.quantity > 0 && request.resource.data.status in ['open','closed'];
+      allow delete: if isAdmin();
       allow read: if isActive();
       allow create: if isActive() && !isAdmin()
         && request.resource.data.ownerId == request.auth.uid

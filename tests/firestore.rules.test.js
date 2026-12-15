@@ -205,12 +205,13 @@ describe('Sisaniaga roles and admin', () => {
     await assertFails(getDoc(doc(db, 'users', 'admin-1')));
   });
 
-  it('lets an admin change another user role and status, but nothing else', async () => {
+  it('lets admins edit account details and protects sensitive fields', async () => {
     const db = environment.authenticatedContext('admin-1').firestore();
     await assertSucceeds(getDoc(doc(db, 'users', 'user-1')));
     await assertSucceeds(updateDoc(doc(db, 'users', 'user-1'), { role: 'admin' }));
     await assertSucceeds(updateDoc(doc(db, 'users', 'gone-1'), { status: 'active' }));
-    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { name: 'Hacked' }));
+    await assertSucceeds(updateDoc(doc(db, 'users', 'user-1'), { name: 'Updated' }));
+    await assertFails(updateDoc(doc(db, 'users', 'user-1'), { email: 'changed@example.com' }));
     await assertFails(updateDoc(doc(db, 'users', 'user-1'), { role: 'owner' }));
     await assertFails(updateDoc(doc(db, 'users', 'admin-1'), { role: 'user' }));
   });
@@ -495,4 +496,40 @@ describe("Workshop modules: orders, messages, locations and reports", () => {
       ),
     );
   });
+});
+
+describe("Admin moderation", () => {
+ beforeEach(()=>environment.withSecurityRulesDisabled(async ctx=>{
+  await setDoc(doc(ctx.firestore(),"users","admin"),{role:"admin",status:"active"});
+ }));
+ it("allows admin creation on behalf of active sellers and new user profiles",async()=>{
+ const db=environment.authenticatedContext("admin").firestore();
+ await assertSucceeds(setDoc(doc(db,"users","new-seller"),{role:"user",status:"active",name:"Seller"}));
+ await assertSucceeds(setDoc(doc(db,"listings","on-behalf"),{...listing,sellerId:"new-seller"}));
+ await assertFails(setDoc(doc(db,"listings","on-behalf-admin"),{...listing,sellerId:"admin"}));
+ await assertSucceeds(setDoc(doc(db,"groupBuys","admin-group"),{ownerId:"admin",memberIds:["admin"],item:"Oil",quantity:2,status:"open"}));
+ });
+ it("blocks deleted users and prevents self deletion", async()=>{
+  const admin=environment.authenticatedContext("admin").firestore();
+  await environment.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"users","buyer"),{role:"user",status:"active"}));
+  await assertSucceeds(updateDoc(doc(admin,"users","buyer"),{status:"deleted"}));
+  await assertFails(updateDoc(doc(admin,"users","admin"),{status:"deleted"}));
+  const buyer=environment.authenticatedContext("buyer").firestore();
+  await assertFails(updateDoc(doc(buyer,"users","buyer"),{status:"active"}));
+  await assertFails(setDoc(doc(buyer,"listings","new"),{...listing,sellerId:"buyer"}));
+ });
+ it("lets admins edit listings without changing stock ownership", async()=>{
+  const db=environment.authenticatedContext("admin").firestore(),ref=doc(db,"listings","listing-1");
+  await assertSucceeds(updateDoc(ref,{name:"Corrected",condition:"used",price:10}));
+  await assertFails(updateDoc(ref,{remainingQuantity:100}));
+  await assertFails(updateDoc(ref,{sellerId:"admin"}));
+  await assertFails(updateDoc(ref,{price:-1}));
+ });
+ it("lets admins edit and delete groups while rejecting unrelated members",async()=>{
+  await environment.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"groupBuys","g"),{item:"Oil",quantity:2,unit:"L",deadline:"2027-01-01",status:"open",memberIds:["owner"],ownerId:"owner"}));
+  const db=environment.authenticatedContext("admin").firestore();
+  await assertSucceeds(updateDoc(doc(db,"groupBuys","g"),{quantity:3,status:"closed"}));
+  await assertFails(deleteDoc(doc(environment.authenticatedContext("other").firestore(),"groupBuys","g")));
+  await assertSucceeds(deleteDoc(doc(db,"groupBuys","g")));
+ });
 });
