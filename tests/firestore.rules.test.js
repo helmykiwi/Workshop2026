@@ -409,4 +409,47 @@ describe("Workshop modules: orders, messages, locations and reports", () => {
     );
     await assertSucceeds(deleteDoc(doc(buyer, "businessLocations", "buyer-1")));
   });
+  it("keeps saved reports private and buyer preferences opt-in", async () => {
+    const buyer = environment.authenticatedContext("buyer-1").firestore(),
+      other = environment.authenticatedContext("other").firestore();
+    const report = {
+      ownerId: "buyer-1",
+      name: "Monthly",
+      filters: { category: "", status: "", from: "", to: "" },
+      updatedAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(doc(buyer, "savedReports", "r1"), report));
+    await assertFails(getDoc(doc(other, "savedReports", "r1")));
+    await assertFails(
+      setDoc(doc(other, "savedReports", "r1"), { ...report, ownerId: "other" }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(buyer, "savedReports", "r1"), { name: "Updated" }),
+    );
+    await assertSucceeds(deleteDoc(doc(buyer, "savedReports", "r1")));
+    const preference = {
+      ownerId: "buyer-1",
+      business: "Bakery",
+      area: "KL",
+      needs: "Flour",
+    };
+    await assertSucceeds(
+      setDoc(doc(buyer, "buyerPreferences", "buyer-1"), preference),
+    );
+    await assertFails(
+      setDoc(doc(other, "buyerPreferences", "buyer-1"), {
+        ...preference,
+        ownerId: "other",
+      }),
+    );
+    await assertFails(
+      getDoc(
+        doc(
+          environment.unauthenticatedContext().firestore(),
+          "buyerPreferences",
+          "buyer-1",
+        ),
+      ),
+    );
+  });
 });
