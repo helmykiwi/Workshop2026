@@ -2532,3 +2532,40 @@ svg {
   .public-header .brand b { font-size: 16px; }
   .public-header .brand small { display: none; }
 }
+
+/* Admin controls */
+.admin-console button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px 16px;
+  border: 1px solid #ccdcd3;
+  border-radius: 12px;
+  background: #fff;
+  color: #164d39;
+  font: 700 13px/1.2 Manrope, system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.admin-console button:hover { background: #edf6ef; border-color: #8cab9a; }
+.admin-console button:focus-visible { outline: 3px solid #27956b; outline-offset: 3px; }
+.admin-console button:disabled { opacity: .45; cursor: not-allowed; }
+.admin-console .button.ink,
+.admin-console .workspace-filters button[aria-pressed="true"] {
+  background: #124b37; border-color: #124b37; color: #fff;
+}
+.admin-console .button.ink:hover,
+.admin-console .workspace-filters button[aria-pressed="true"]:hover { background: #1b654a; }
+.admin-console .admin-record-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-console .admin-record-actions button:first-child { background: #edf5ef; border-color: #d5e6db; }
+.admin-console button.text-danger { color: #b43226; background: #fff5f2; border-color: #edc7bf; }
+.admin-console button.text-danger:hover { background: #ffe5df; border-color: #d8988c; }
+.admin-console .workspace-filters { gap: 8px; flex-wrap: wrap; }
+.admin-console .seller-order-table td { padding-top: 18px; padding-bottom: 18px; vertical-align: middle; }
+@media(max-width: 600px) {
+  .admin-console .admin-record-actions { min-width: 150px; }
+  .admin-console button { min-height: 44px; padding: 11px 14px; }
+}
