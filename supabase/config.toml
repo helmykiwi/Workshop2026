@@ -1,0 +1,2 @@
+[functions.delete-firebase-user]
+verify_jwt = false

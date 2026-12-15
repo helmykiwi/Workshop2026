@@ -34,17 +34,5 @@
       "port": 4000
     },
     "singleProjectMode": true
-  },
-  "functions": [
-    {
-      "source": "functions",
-      "codebase": "admin",
-      "runtime": "nodejs22",
-      "ignore": [
-        "node_modules",
-        ".git",
-        "**/*.test.js"
-      ]
-    }
-  ]
+  }
 }
