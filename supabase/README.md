@@ -9,8 +9,7 @@ The function blocks the target's access before removing its Firebase Auth identi
 Deployment status
 
 - Edge Function deployed. Requests without login and with invalid JWT return 401. Unapproved origins return 403. Firebase Hosting CORS preflight returns 204.
-- FIREBASE_SERVICE_ACCOUNT still needs to be imported in Supabase Dashboard > Edge Functions > Secrets. The local prepared .env file is outside this Git repository.
-- The dashboard browser session and CLI login are currently signed out. The connected Supabase tool can deploy functions but cannot set secrets.
-- Keep the current Hosting build until the secret is installed and an end-to-end deletion test using a disposable account passes.
+- FIREBASE_SERVICE_ACCOUNT is installed in encrypted Edge Function secrets.
+- Live tests confirmed normal-user denial (403), self-deletion denial (409), actual Auth removal (zero remaining accounts), and removal of all six associated Firestore record types (404). Testing used a newly created disposable identity.
 
-After secret installation, test a normal-user denial, admin self-deletion denial and deletion of a newly created disposable Firebase Auth user plus seeded profile/listing/group records. Confirm Auth lookup reports no account and stale-token writes fail. Then deploy Firestore rules and Hosting. Cloud Functions and Blaze are not required for this path.
+For future releases, test a normal-user denial, admin self-deletion denial and deletion of a newly created disposable Firebase Auth user plus seeded profile/listing/group records. Confirm Auth lookup reports no account and stale-token writes fail. Then deploy Firestore rules and Hosting. Cloud Functions and Blaze are not required for this path.

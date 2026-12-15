@@ -54,3 +54,9 @@ A deletedAccounts marker prevents stale ID tokens from recreating the removed pr
 Five backend tests, 12 application tests and 29 Firestore rules tests pass. Deployment was attempted and rejected by Firebase because workshop2026-foodlink is on the Spark plan. Blaze is required for Cloud Functions and Artifact Registry. Available Cloud Billing accounts were all closed. The callable and the matching browser changes have not been deployed. The live Delete action retains its previous behavior until billing is enabled and this release is deployed.
 
 After activating billing, deploy functions:admin first, then firestore and hosting from this branch. Verify deletion with a disposable account before using it on a real account.
+
+## Supabase backend activated
+
+FIREBASE_SERVICE_ACCOUNT is installed as an encrypted Supabase secret. The live function rejected an admin's self-deletion with 409 and a normal user's deletion request with 403. Deleting a newly created disposable test identity returned 200. Firebase Auth lookup then returned zero accounts, and Firestore returned 404 for its profile, listings, group buys, saved reports, location and buyer preferences.
+
+The project uses the existing Free Supabase organization. No Firebase Blaze upgrade was made. Orders and enquiries remain historical records. Uploaded Storage files are outside this deletion scope.
