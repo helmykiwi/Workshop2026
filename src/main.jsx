@@ -908,7 +908,7 @@ function Landing({ market, openAuth }) {
   );
 }
 
-function Workspace({ user, profile, market, ping, categories }) {
+export function Workspace({ user, profile, market, ping, categories }) {
   const [view, setView] = useState("home"),
     [menu, setMenu] = useState(false),
     [panel, setPanel] = useState(),
@@ -1147,7 +1147,7 @@ function Command({ profile, items, go, setPicked, user }) {
   );
 }
 
-function Exchange({ user, items, loading, setPicked, viewOnly = false }) {
+export function Exchange({ user, items, loading, setPicked, viewOnly = false }) {
   const cats = useCats();
   const [q, setQ] = useState(""),
     [cat, setCat] = useState("All"),
@@ -1251,9 +1251,9 @@ function Exchange({ user, items, loading, setPicked, viewOnly = false }) {
               key={x.id}
               item={x}
               index={i}
-              owner={x.sellerId === user?.uid}
+              owner={!viewOnly && x.sellerId === user?.uid}
               publicMode={viewOnly}
-              action={() => x.sellerId !== user?.uid && setPicked(x)}
+              action={viewOnly ? undefined : () => setPicked(x)}
             />
           ))}
         </div>
@@ -3036,4 +3036,6 @@ function Drawer({ title, sub, close, children }) {
     </div>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+if (typeof document !== "undefined") {
+  createRoot(document.getElementById("root")).render(<App />);
+}
