@@ -16,6 +16,7 @@ service cloud.firestore {
     // (disabling it needs the Admin SDK / Cloud Functions, i.e. the Blaze plan).
     function isActive() {
       return request.auth != null
+        && !exists(/databases/$(database)/documents/deletedAccounts/$(request.auth.uid))
         && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
           || me().get('status', 'active') == 'active');
     }
