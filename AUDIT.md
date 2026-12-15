@@ -60,3 +60,9 @@ After activating billing, deploy functions:admin first, then firestore and hosti
 FIREBASE_SERVICE_ACCOUNT is installed as an encrypted Supabase secret. The live function rejected an admin's self-deletion with 409 and a normal user's deletion request with 403. Deleting a newly created disposable test identity returned 200. Firebase Auth lookup then returned zero accounts, and Firestore returned 404 for its profile, listings, group buys, saved reports, location and buyer preferences.
 
 The project uses the existing Free Supabase organization. No Firebase Blaze upgrade was made. Orders and enquiries remain historical records. Uploaded Storage files are outside this deletion scope.
+
+## Photo deletion update
+
+Account deletion now removes all versions beneath profilePhotos/{uid}/ and listingPhotos/{uid}/ in the configured Firebase Storage bucket before database cleanup is marked complete. Deletion is scoped by folder and object generation. Photo errors stop the deletion workflow so it can be retried. The backend identity has only Storage object list/delete permissions, restricted to the configured photo bucket.
+
+Three Deno tests passed, including 106 owned objects, multiple listing pages, other-user isolation, missing bucket, and permission failure. The configured bucket workshop2026-foodlink.firebasestorage.app does not currently exist in the live project, which has no Storage buckets. Therefore real-photo upload/deletion could not be demonstrated. A live disposable account was successfully deleted with photosDeleted equal to zero. Initializing an upload destination is a separate outstanding requirement.

@@ -1,3 +1,4 @@
+import { removeUserPhotos } from "./photos.js";
 import { createRemoteJWKSet, jwtVerify, importPKCS8, SignJWT } from "npm:jose@5.10.0";
 
 const PROJECT = "workshop2026-foodlink";
@@ -62,6 +63,15 @@ async function removeUser(actor: string, uid: string) {
       { localId: uid, disableUser: true, validSince: String(Math.floor(Date.now() / 1000)) });
     await google("identitytoolkit", "projects/" + PROJECT + "/accounts:delete", { localId: uid });
   }
+  const photosDeleted = await removeUserPhotos(uid, {
+    bucket: "workshop2026-foodlink.firebasestorage.app",
+    request: async (method: string, path: string) => {
+      const response = await fetch("https://storage.googleapis.com/storage/v1" + path, {
+        method, headers: {Authorization: "Bearer " + await oauth()}, signal: AbortSignal.timeout(15000)
+      });
+      return {status: response.status, body: response.status === 204 ? {} : await response.json()};
+    }
+  });
   for (const [collection, owner] of [["listings", "sellerId"], ["groupBuys", "ownerId"], ["savedReports", "ownerId"]]) {
     for (;;) {
       const result = await google("firestore", PREFIX + ":runQuery", {
@@ -77,7 +87,7 @@ async function removeUser(actor: string, uid: string) {
     ...["users", "businessLocations", "buyerPreferences"].map(c => ({ delete: PREFIX + "/" + c + "/" + uid })),
     { update: { name: PREFIX + "/deletedAccounts/" + uid, fields: { deletedBy: field(actor), state: field("completed") } } }
   ]);
-  return { deleted: true };
+  return { deleted: true, photosDeleted };
 }
 Deno.serve(async req => {
   const origin = req.headers.get("origin");

@@ -4,7 +4,7 @@ The Edge Function delete-firebase-user runs in the existing free Supabase projec
 
 The dedicated Google identity sisaniaga-supabase has Firebase Authentication Admin and Datastore User permissions. Its key belongs only in the Supabase FIREBASE_SERVICE_ACCOUNT secret. Do not commit or expose this key in the frontend.
 
-The function blocks the target's access before removing its Firebase Auth identity, profile, listings, group buys, saved reports, public location and buyer preferences. Transaction records and uploaded photos remain. A Firestore deletion marker prevents old login tokens from rebuilding a deleted profile. Failed cleanup can be retried. An admin cannot delete their own account.
+The function blocks the target's access before removing its Firebase Auth identity, profile, listings, group buys, saved reports, public location and buyer preferences. Transaction records remain. Owned profilePhotos and listingPhotos are removed, including prior object versions. A Firestore deletion marker prevents old login tokens from rebuilding a deleted profile. Failed cleanup can be retried. An admin cannot delete their own account.
 
 Deployment status
 
