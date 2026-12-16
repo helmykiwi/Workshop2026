@@ -121,13 +121,15 @@ const supplyChoices = [
   "Recyclables",
   "Other surplus",
 ];
+// Keep pickup locations and enquiries hidden until presentation feedback is reviewed.
+const SHOW_PICKUP_ENQUIRIES = false;
 const nav = [
   ["Dashboard", "home", Gauge],
   ["Browse", "market", Store],
   ["Sales", "my-listings", CircleDollarSign],
   ["Group buys", "group", UsersRound],
   ["Orders", "savings", CircleDollarSign],
-  ["Pickup & enquiries", "connections", MapPin],
+  ...(SHOW_PICKUP_ENQUIRIES ? [["Pickup & enquiries", "connections", MapPin]] : []),
   ["Reports & impact", "reports", Leaf],
 ];
 const money = (v) => {
@@ -986,7 +988,7 @@ export function Workspace({ user, profile, market, ping, categories }) {
         )}
         {current === "group" && !isAdmin && <GroupBuys {...{ user, profile, ping }} />}
         {current === "savings" && <OrderDesk {...{ user, ping }} />}
-        {current === "connections" && !isAdmin && <Connections {...{ user, profile, items: market.items, ping }} />}
+        {SHOW_PICKUP_ENQUIRIES && current === "connections" && !isAdmin && <Connections {...{ user, profile, items: market.items, ping }} />}
         {current === "reports" && <Reports {...{ user, profile, categories, ping }} />}
         {current === "sell" && <Sell {...{ user, profile, ping, go, categories }} />}
         {current === "my-listings" && <MyListings {...{ user, ping, go }} />}
