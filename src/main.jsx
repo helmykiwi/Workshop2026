@@ -27,11 +27,7 @@ import {
   signInWithPopup,
   signOut,
 } from "firebase/auth";
-import {
-  getDownloadURL,
-  ref as storageRef,
-  uploadBytes,
-} from "firebase/storage";
+import { uploadPhoto } from "./photos";
 import {
   ArrowRight,
   Bell,
@@ -61,7 +57,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { auth, db, storage } from "./firebase";
+import { auth, db } from "./firebase";
 import { analyseListingImage, analyseSearchImage, recommendSupplies, suggestListingPrice } from "./ai";
 import { CONDITIONS } from "./pricing";
 import "./styles.css";
@@ -579,13 +575,7 @@ function Onboarding({ user, profile, complete }) {
     try {
       let photoURL = form.photoURL;
       if (photoFile) {
-        const safeName = photoFile.name.replace(/[^a-zA-Z0-9._-]/g, "-");
-        const imageRef = storageRef(
-          storage,
-          `profilePhotos/${user.uid}/${Date.now()}-${safeName}`,
-        );
-        await uploadBytes(imageRef, photoFile, { contentType: photoFile.type });
-        photoURL = await getDownloadURL(imageRef);
+        photoURL = await uploadPhoto(photoFile, "profilePhotos");
       }
       await complete({
         ...form,
@@ -1541,13 +1531,7 @@ function Sell({ user, profile, ping, go, categories }) {
       if (!f.name.trim()) return ping("Enter a listing name.");
       if (!cats.includes(f.category)) return ping("Choose an active category.");
       if (image) {
-        const safeName = image.name.replace(/[^a-zA-Z0-9._-]/g, "-");
-        const imageRef = storageRef(
-          storage,
-          `listingPhotos/${user.uid}/${Date.now()}-${safeName}`,
-        );
-        await uploadBytes(imageRef, image, { contentType: image.type });
-        imageURL = await getDownloadURL(imageRef);
+        imageURL = await uploadPhoto(image, "listingPhotos");
       }
       await addDoc(collection(db, "listings"), {
         ...f,
@@ -1733,13 +1717,7 @@ function Profile({ user, profile, ping }) {
     try {
       let photoURL = f.photoURL || "";
       if (photo) {
-        const safeName = photo.name.replace(/[^a-zA-Z0-9._-]/g, "-");
-        const imageRef = storageRef(
-          storage,
-          `profilePhotos/${user.uid}/${Date.now()}-${safeName}`,
-        );
-        await uploadBytes(imageRef, photo, { contentType: photo.type });
-        photoURL = await getDownloadURL(imageRef);
+        photoURL = await uploadPhoto(photo, "profilePhotos");
       }
       const nextProfile = {
         name: f.name.trim(),

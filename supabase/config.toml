@@ -1,2 +1,5 @@
 [functions.delete-firebase-user]
 verify_jwt = false
+
+[functions.upload-photo]
+verify_jwt = false

@@ -66,3 +66,11 @@ The project uses the existing Free Supabase organization. No Firebase Blaze upgr
 Account deletion now removes all versions beneath profilePhotos/{uid}/ and listingPhotos/{uid}/ in the configured Firebase Storage bucket before database cleanup is marked complete. Deletion is scoped by folder and object generation. Photo errors stop the deletion workflow so it can be retried. The backend identity has only Storage object list/delete permissions, restricted to the configured photo bucket.
 
 Three Deno tests passed, including 106 owned objects, multiple listing pages, other-user isolation, missing bucket, and permission failure. The configured bucket workshop2026-foodlink.firebasestorage.app does not currently exist in the live project, which has no Storage buckets. Therefore real-photo upload/deletion could not be demonstrated. A live disposable account was successfully deleted with photosDeleted equal to zero. Initializing an upload destination is a separate outstanding requirement.
+
+## Supabase Storage migration completed
+
+Profile onboarding, profile editing and listing uploads now use upload-photo and the public sisaniaga-photos bucket. Firebase Storage client usage was removed. JPEG, PNG and WebP files below 5 MB are authenticated using Firebase tokens, validated by signature and saved under server-generated user paths.
+
+The deletion backend now removes Supabase photos before completing database cleanup. Three Storage tests verify 106 files across multiple pages, isolation of other users, signature rejection and failure handling. Live tests uploaded and downloaded two PNG files with matching bytes, persisted their URLs to test profile/listing records, deleted the account with photosDeleted=2, confirmed zero objects remained, and confirmed no Auth account remained. Anonymous, invalid-image, invalid-folder and removed-account uploads were rejected.
+
+All tests used disposable data. The Storage bucket is public because profile and marketplace listing photos are publicly displayed. Server credentials are never sent to clients. The previously documented missing-Firebase-bucket limitation is resolved through Supabase Storage.

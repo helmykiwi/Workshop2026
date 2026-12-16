@@ -1,15 +1,25 @@
-# Supabase account deletion
+# Supabase photos and permanent account deletion
 
-The Edge Function delete-firebase-user runs in the existing free Supabase project tfpovaymjiopqxgwibck. It verifies Firebase JWT issuer, audience and signature, checks account revocation and reads the caller's current admin role from Firestore. Supabase gateway JWT verification is disabled because the function validates Firebase tokens itself.
+Project tfpovaymjiopqxgwibck uses the existing Free organization. Firebase still provides authentication, Firestore data and website hosting. Supabase Edge Functions provide upload and account deletion, and Supabase Storage stores photos.
 
-The dedicated Google identity sisaniaga-supabase has Firebase Authentication Admin and Datastore User permissions. Its key belongs only in the Supabase FIREBASE_SERVICE_ACCOUNT secret. Do not commit or expose this key in the frontend.
+## Bucket
 
-The function blocks the target's access before removing its Firebase Auth identity, profile, listings, group buys, saved reports, public location and buyer preferences. Transaction records remain. Owned profilePhotos and listingPhotos are removed, including prior object versions. A Firestore deletion marker prevents old login tokens from rebuilding a deleted profile. Failed cleanup can be retried. An admin cannot delete their own account.
+sisaniaga-photos is public, with a 5 MB limit and JPEG, PNG and WebP allowlist. Profile and listing images were already intended for public display. New paths are profilePhotos/{Firebase UID}/{random UUID}.{extension} and listingPhotos/{Firebase UID}/{random UUID}.{extension}.
 
-Deployment status
+There are no client write policies on storage.objects. The upload-photo function verifies the Firebase JWT signature, issuer and audience, checks identity revocation and Firestore account status, validates file size and signature, and creates a server-selected path. The Supabase server credential is available only in the Edge Function environment. The client sends its Firebase token and multipart file, never a service key.
 
-- Edge Function deployed. Requests without login and with invalid JWT return 401. Unapproved origins return 403. Firebase Hosting CORS preflight returns 204.
-- FIREBASE_SERVICE_ACCOUNT is installed in encrypted Edge Function secrets.
-- Live tests confirmed normal-user denial (403), self-deletion denial (409), actual Auth removal (zero remaining accounts), and removal of all six associated Firestore record types (404). Testing used a newly created disposable identity.
+Before and after upload, the function checks deletion markers to handle concurrent account deletion. Invalid or removed accounts cannot upload.
 
-For future releases, test a normal-user denial, admin self-deletion denial and deletion of a newly created disposable Firebase Auth user plus seeded profile/listing/group records. Confirm Auth lookup reports no account and stale-token writes fail. Then deploy Firestore rules and Hosting. Cloud Functions and Blaze are not required for this path.
+## Account deletion
+
+delete-firebase-user checks current admin permissions and prevents self-deletion. It blocks the target, removes Firebase Auth, removes all Supabase photos in the target's two folders, then deletes the profile, owned listings/group buys/saved reports, location and buyer preferences. Orders and enquiries remain historical records. External Google profile pictures are outside the app's ownership.
+
+Removal lists and deletes objects using the Storage API, with pagination. It does not delete Storage metadata directly through SQL. Failed cleanup can be retried, and the deletion marker prevents old tokens from rebuilding the account.
+
+## Verification and deployment
+
+Live tests uploaded two PNG images, read identical bytes from their public URLs, deleted the temporary account and confirmed photosDeleted = 2, no remaining Storage objects, no Firebase Auth record, and rejection of the old token. Invalid images/folders and anonymous uploads were rejected. Tests use disposable accounts.
+
+Deploy upload-photo and delete-firebase-user with their _shared dependencies. verify_jwt=false is intentional because each endpoint validates Firebase JWTs itself. FIREBASE_SERVICE_ACCOUNT must remain an encrypted function secret. The dedicated Google identity requires Firebase Auth Admin and Datastore User access. Firebase Storage is no longer used for photos.
+
+The Free plan has usage limits. No Firebase Blaze upgrade is required for this architecture.
