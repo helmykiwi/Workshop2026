@@ -1,3 +1,4 @@
+import BuyerDetails from "./buyer-details";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   addDoc,
@@ -137,6 +138,7 @@ export function OrderDesk({ user, ping }) {
                     {o.quantity} {o.unit} · {money(o.total)}
                   </p>
                   <span className="chip soft">{o.status}</span>
+                  {mode === "sales" && <BuyerDetails order={o} />}
                 </div>
                 {o.status === "confirmed" && (
                   <div className="module-actions">
@@ -249,9 +251,8 @@ export function Connections({ user, profile, items, ping }) {
   };
   return (
     <main className="workspace-page">
-      <Head title="Map & communication">
-        Publish a pickup location and send listing enquiries. Published business
-        addresses are visible to visitors.
+      <Head title="Pickup locations & enquiries">
+        Find a business pickup point or ask a seller about a listing before ordering. Add your own location below to help buyers collect their items. Published addresses are public.
       </Head>
       <div className="filters workspace-filters">
         {["Map", "Inbox", "Sent"].map((x) => (
@@ -260,7 +261,7 @@ export function Connections({ user, profile, items, ping }) {
             className={tab === x ? "active" : ""}
             onClick={() => setTab(x)}
           >
-            {x}
+            {x === "Map" ? "Pickup locations" : x === "Inbox" ? "Received enquiries" : "Sent enquiries"}
           </button>
         ))}
       </div>

@@ -76,3 +76,13 @@ The deletion backend now removes Supabase photos before completing database clea
 All tests used disposable data. The Storage bucket is public because profile and marketplace listing photos are publicly displayed. Server credentials are never sent to clients. The previously documented missing-Firebase-bucket limitation is resolved through Supabase Storage.
 
 Post-deployment browser verification also passed. A disposable user uploaded and saved a profile photo, then published a listing with a photo through the live forms. Both images rendered successfully and their stored URLs pointed to Supabase Storage. Deleting that account through the admin backend removed both photos, the listing and the account. Storage reported zero remaining test objects. Test credentials and local fixture files were removed.
+
+## Listing form and buyer contact update
+
+New listings temporarily omit image upload and image analysis. Existing listing images remain visible and profile-photo upload remains available. AI unit-price suggestions remain on the listing form.
+
+Buyer details is available in Orders > Customer orders and the Sales customer-order table. The order-buyer-details Edge Function verifies the caller's Firebase token and current account status, then permits only that order's seller or an active admin. It returns current buyer name, business, phone, authenticated email and region, including for existing orders. Missing values are labelled Not provided. Deleted buyer profiles display an unavailable message.
+
+Map & messages is renamed Pickup & enquiries. The tabs now explain pickup locations, received enquiries and sent enquiries. This feature publishes business pickup points and sends listing-specific questions before an order. Enquiries are not a full threaded chat.
+
+Three access tests pass. A live disposable seller retrieved matching contact details (200), and the disposable buyer was denied (403). No broad Firestore profile-read access was added.

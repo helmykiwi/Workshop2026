@@ -3,3 +3,5 @@ verify_jwt = false
 
 [functions.upload-photo]
 verify_jwt = false
+[functions.order-buyer-details]
+verify_jwt = false

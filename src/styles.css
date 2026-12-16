@@ -2569,3 +2569,15 @@ svg {
   .admin-console .admin-record-actions { min-width: 150px; }
   .admin-console button { min-height: 44px; padding: 11px 14px; }
 }
+
+.listing-form-text-only { grid-template-columns: minmax(0, 1fr); max-width: 820px; }
+.buyer-contact { margin-top: 14px; }
+.buyer-contact .buyer-details-toggle { color: #16543c; border: 1px solid #bdd7c8; background: #f0f7f1; }
+.buyer-details-panel { margin-top: 12px; border: 1px solid #d4e2d9; border-radius: 14px; padding: 18px; background: #f6faf5; max-width: 540px; }
+.buyer-details-panel h3 { margin: 0 0 12px; font-size: 16px; }
+.buyer-details-panel dl { display: grid; gap: 10px; margin: 0 0 12px; }
+.buyer-details-panel dl > div { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 14px; }
+.buyer-details-panel dt { color: #65786d; font-size: 12px; font-weight: 700; }
+.buyer-details-panel dd { margin: 0; overflow-wrap: anywhere; }
+.buyer-details-panel a { color: #176546; text-decoration: underline; }
+.buyer-details-panel small { color: #627267; line-height: 1.6; }

@@ -1,3 +1,4 @@
+import BuyerDetails from "./buyer-details";
 import "@fontsource/manrope/400.css";
 import "@fontsource/manrope/600.css";
 import "@fontsource/manrope/800.css";
@@ -58,7 +59,7 @@ import {
   X,
 } from "lucide-react";
 import { auth, db } from "./firebase";
-import { analyseListingImage, analyseSearchImage, recommendSupplies, suggestListingPrice } from "./ai";
+import { analyseSearchImage, recommendSupplies, suggestListingPrice } from "./ai";
 import { CONDITIONS } from "./pricing";
 import "./styles.css";
 import { OrderDesk, Connections, Reports, BuyerPreferences, BuyerMatches } from "./workshop-modules";
@@ -126,7 +127,7 @@ const nav = [
   ["Sales", "my-listings", CircleDollarSign],
   ["Group buys", "group", UsersRound],
   ["Orders", "savings", CircleDollarSign],
-  ["Map & messages", "connections", MapPin],
+  ["Pickup & enquiries", "connections", MapPin],
   ["Reports & impact", "reports", Leaf],
 ];
 const money = (v) => {
@@ -1485,58 +1486,19 @@ function Sell({ user, profile, ping, go, categories }) {
       location: normalizeRegion(profile?.region) || "W.P. Kuala Lumpur",
       price: 0,
     }),
-    [image, setImage] = useState(null),
-    [preview, setPreview] = useState(""),
-    [saving, setSaving] = useState(false),
-    [analysis, setAnalysis] = useState(null),
-    [analysing, setAnalysing] = useState(false);
-  async function chooseImage(event) {
-    const file = event.target.files?.[0];
-    if (
-      !file ||
-      !file.type.startsWith("image/") ||
-      file.size >= 5 * 1024 * 1024
-    ) {
-      ping("Choose an image smaller than 5 MB.");
-      return;
-    }
-    setImage(file);
-    setPreview(URL.createObjectURL(file));
-    setAnalysis(null);
-    setAnalysing(true);
-    try {
-      const result = await analyseListingImage(file, cats);
-      setAnalysis(result);
-      setF((current) => ({
-        ...current,
-        name: current.name || result.title,
-        category: result.category,
-      }));
-    } catch {
-      setAnalysis({
-        title: "",
-        category: "",
-        description: "AI photo analysis is unavailable. You can still publish this listing manually.",
-        caution: "Please review the details before publishing.",
-      });
-    } finally {
-      setAnalysing(false);
-    }
-  }
+    [saving, setSaving] = useState(false);
   async function submit(e) {
     e.preventDefault();
     setSaving(true);
     try {
-      let imageURL = "";
+
       if (!f.name.trim()) return ping("Enter a listing name.");
       if (!cats.includes(f.category)) return ping("Choose an active category.");
-      if (image) {
-        imageURL = await uploadPhoto(image, "listingPhotos");
-      }
+
       await addDoc(collection(db, "listings"), {
         ...f,
         name: f.name.trim(),
-        aiCategory: analysis?.category || "",
+        aiCategory: "",
         quantity: +f.quantity,
         remainingQuantity: +f.quantity,
         price: +f.price,
@@ -1544,14 +1506,13 @@ function Sell({ user, profile, ping, go, categories }) {
         seller: profile.businessName || profile.name,
         business: profile.businessName || profile.name,
         place: f.location,
-        imageURL,
+        imageURL: "",
         status: "available",
         createdAt: serverTimestamp(),
       });
       ping("Listing published to the exchange.");
       setF({ ...f, name: "", quantity: "", price: 0 });
-      setImage(null);
-      setPreview("");
+
       go("market");
     } catch {
       ping("The listing could not be published.");
@@ -1566,7 +1527,7 @@ function Sell({ user, profile, ping, go, categories }) {
         text="Add clear stock details so nearby businesses can reserve the exact amount they need."
       />
       {!cats.length && <p role="alert">No active categories. Ask an administrator to activate one before listing.</p>}
-      <form className="listing-form" onSubmit={submit}>
+      <form className="listing-form listing-form-text-only" onSubmit={submit}>
         <section className="listing-form-main">
           <Field label="What are you offering?">
             <input
@@ -1649,39 +1610,7 @@ function Sell({ user, profile, ping, go, categories }) {
           <small>Review the estimate before publishing. You can adjust the price.</small>
           </div></div>
         </section>
-        <aside className="listing-photo-panel">
-          <b>Listing photo</b>
-          <p>
-            A good photo makes the listing easier to trust and helps the
-              AI can suggest a clear title and category after you choose an image.
-          </p>
-          <label className="photo-upload">
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={chooseImage}
-            />
-            <span>{image ? "Change photo" : "Upload photo"}</span>
-          </label>
-          {preview && (
-            <img
-              className="listing-upload-preview"
-              src={preview}
-              alt="Listing upload preview"
-            />
-          )}
-          {analysis && (
-            <div className="ai-note">
-              <Sparkles />
-              <div>
-                <b>AI photo suggestion{analysis.category ? `: ${analysis.category}` : ""}</b>
-                <small>{analysis.description} {analysis.caution}</small>
-                {!!analysis.alternativeUses?.length && <p>Possible alternative uses (check suitability): {analysis.alternativeUses.join("; ")}</p>}
-              </div>
-            </div>
-          )}
-          {analysing && <div className="ai-note"><Sparkles /><div><b>Reading your photo…</b><small>We are checking the image for a draft title and category.</small></div></div>}
-        </aside>
+
         <div className="form-note">
           <ShieldCheck /> Your account remains the listing owner.
         </div>
@@ -2105,7 +2034,7 @@ function MyListings({ user, ping, go }) {
               <tbody>
                 {confirmedSales.map((sale) => (
                   <tr key={sale.id}>
-                    <td><b>{sale.buyerName || "Customer"}</b></td>
+                    <td><b>{sale.buyerName || "Customer"}</b><BuyerDetails order={sale} /></td>
                     <td>{sale.itemName}</td>
                     <td>{sale.quantity} {sale.unit}</td>
                     <td><b>{money(sale.total)}</b></td>
