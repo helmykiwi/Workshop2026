@@ -2581,3 +2581,49 @@ svg {
 .buyer-details-panel dd { margin: 0; overflow-wrap: anywhere; }
 .buyer-details-panel a { color: #176546; text-decoration: underline; }
 .buyer-details-panel small { color: #627267; line-height: 1.6; }
+
+/* Public marketplace */
+.site-shell .hero {
+  display:block;
+  background:linear-gradient(90deg,#06281ff7 0%,#06281fe8 33%,#06281f12 85%),url('/materials/market.jpg') center 48%/cover;
+  color:white;
+  padding:clamp(42px,5vw,80px) clamp(22px,5vw,80px);
+}
+.site-shell .hero h1 {margin:22px 0; font-size:clamp(46px,5.7vw,92px)}
+.site-shell .hero h1 em {color:#dcff72}
+.site-shell .hero-copy > p {color:#f3f7ef;max-width:480px;font-size:17px}
+.site-shell .hero .live-label,.site-shell .hero .text-link {color:white}
+.site-shell .hero .button {background:#dcff72;color:#103f31}
+.site-shell .hero .button:hover {background:white}
+.materials,.tools-tour {padding:clamp(32px,4vw,66px) clamp(22px,5vw,80px);color:#103f31;background:white}
+.materials header,.materials header a {display:flex;justify-content:space-between;align-items:center;gap:10px}
+.materials header a {white-space:nowrap;font-weight:800;font-size:14px}
+.materials h2,.tools-tour h2 {font-size:clamp(27px,3vw,48px);line-height:1.1;letter-spacing:-.05em;margin:0}
+.material-grid,.tools-tour>div {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin-top:28px}
+.material-grid a {position:relative;overflow:hidden;border-radius:16px;display:flex;align-items:end;justify-content:space-between;padding:18px;min-height:clamp(170px,15vw,255px);color:white;font-size:clamp(16px,1.4vw,23px);font-weight:800;isolation:isolate;overflow-wrap:anywhere}
+.material-grid img,.material-grid a::before {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.material-grid a::before {content:"";background:linear-gradient(transparent 25%,#031c15f5);z-index:-1}
+.material-grid svg {flex:none;color:#dcff72}
+@media(prefers-reduced-motion:no-preference){
+  .material-grid img {transition:transform .35s}
+  .material-grid a:is(:hover,:focus-visible) img {transform:scale(1.07)}
+}
+.tools-tour {background:#eef5ee}
+.tools-tour>div {grid-template-columns:repeat(4,1fr);gap:32px;margin:36px 0}
+.tools-tour article>svg {color:#08785b;width:32px;height:32px}
+.tools-tour h3 {font-size:21px;margin:14px 0 8px}
+.tools-tour p {line-height:1.6;color:#465e54}
+@media(max-width:980px){
+  .material-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tools-tour>div {grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:650px){
+  .site-shell .hero {background-image:linear-gradient(90deg,#032318f7,#032318ad),url('/materials/market.jpg')}
+  .site-shell .hero-actions {align-items:start;flex-direction:column;gap:20px}
+  .site-shell .live-label {font-size:9px}
+  .material-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .material-grid a {padding:12px;min-height:146px}
+  .material-grid a:last-child:nth-child(odd) {grid-column:1/-1}
+  .material-grid svg {width:17px}
+  .tools-tour>div {grid-template-columns:1fr;gap:24px}
+}

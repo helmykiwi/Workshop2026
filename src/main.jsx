@@ -725,7 +725,16 @@ const Brand = ({ inverse = false, onClick, href = "#top" }) => (
   </a>
 );
 
+const materialPhotos = {
+  "food surplus": "food",
+  "raw material": "grain",
+  "by-product": "coffee",
+  "industrial waste": "recycling",
+  packaging: "boxes",
+};
+
 function Landing({ market, openAuth }) {
+  const categories = useCats();
   const [q, setQ] = useState(""),
     [cat, setCat] = useState("All");
   const shown = market.items.filter(
@@ -740,8 +749,9 @@ function Landing({ market, openAuth }) {
       <header className="public-header">
         <Brand />
         <nav>
+          <a href="#materials">Categories</a>
           <a href="#exchange">Browse</a>
-          <a href="#network">How it works</a>
+          <a href="#network">Features</a>
           <a href="#impact">Less waste</a>
         </nav>
         <button className="button lime small" onClick={() => openAuth("login")}>
@@ -756,36 +766,44 @@ function Landing({ market, openAuth }) {
             </div>
             <h1>Give surplus a <em>second life.</em></h1>
             <p>
-              Browse available stock, check the pickup area and reserve only
-              the amount you need. Listing your own surplus is just as easy.
+              Buy unused stock from Malaysian businesses or sell the materials your business has left over.
             </p>
             <div className="hero-actions">
-              <a className="button lime" href="#exchange">
-                Browse stock <ArrowRight />
-              </a>
+              <a className="button lime" href="#materials">Explore categories <ArrowRight /></a>
               <button className="text-link" onClick={() => openAuth("signup")}>List your surplus <ArrowRight /></button>
             </div>
-            </div>
-          <aside className="stock-board" aria-label="Available surplus">
-            <header>Available now <span>{market.loading || market.error ? "…" : market.liveCount}</span></header>
-            {market.error || (market.loading ? "Checking stock…" : !market.liveCount && "No stock available yet. List your surplus to get started.")}
-            {market.items.slice(0,3).map(item => (
-              <a key={item.id} href="#exchange" onClick={() => { setCat("All"); setQ(item.name); }}>
-                <div><strong>{item.name}</strong><small>{item.category} · {item.place}</small></div>
-                <b>{item.remainingQuantity ?? item.quantity} {item.unit}</b>
-              </a>
-            ))}
-            <a href="#exchange" onClick={() => { setCat("All"); setQ(""); }}>View all stock <ArrowRight /></a>
-          </aside>
+          </div>
         </section>
-        <section className="ticker">
-          {[
-            "LIST SURPLUS",
-            "MATCH NEARBY DEMAND",
-            "TRACK IMPACT",
-          ].map((x) => (
-            <span key={x}>{x}</span>
-          ))}
+        <section className="materials" id="materials">
+          <header>
+            <h2>Browse by category</h2>
+            <a href="#exchange" onClick={() => { setCat("All"); setQ(""); }}>All stock <ArrowRight /></a>
+          </header>
+          <div className="material-grid">
+            {categories.map(name => {
+              const photo = materialPhotos[name.trim().toLowerCase()] || "market";
+              return (
+                <a key={name} href="#exchange" onClick={() => { setCat(name); setQ(""); }}>
+                  <img src={"/materials/" + photo + ".jpg"} alt="" />
+                  <span>{name}</span><ArrowRight />
+                </a>
+              );
+            })}
+          </div>
+        </section>
+        <section className="tools-tour" id="network">
+          <h2>What you can do with Sisaniaga</h2>
+          <div>
+            {[
+              [CircleDollarSign, "Estimate a price", "Get an AI estimate per unit, then choose your selling price."],
+              [UsersRound, "Join a group buy", "Combine your order with other businesses buying the same item."],
+              [Boxes, "Manage orders", "Review incoming orders, check buyer details and mark items as collected."],
+              [Leaf, "Track your impact", "See completed sales and kilograms reused, then print your report."],
+            ].map(([Icon, title, description]) => (
+              <article key={title}><Icon /><h3>{title}</h3><p>{description}</p></article>
+            ))}
+          </div>
+          <button className="button ink" onClick={() => openAuth("signup")}>Create an account <ArrowRight /></button>
         </section>
         <section className="exchange-section" id="exchange">
           <SectionTitle
@@ -824,43 +842,6 @@ function Landing({ market, openAuth }) {
             />
           )}
         </section>
-        <section className="network-section" id="network">
-          <div>
-            <h2>Every action moves through one shared operating loop.</h2>
-            <p>
-              Sisaniaga keeps sourcing, surplus, orders and impact in the
-              same record—so the network becomes more useful with every
-              transaction.
-            </p>
-            <span className="button ink demo-action">
-              Business profile preview <span>DEMO</span>
-            </span>
-          </div>
-          <ol>
-            {[
-              [
-                "Signal supply or demand",
-                "List surplus or tell the network what your business needs next.",
-              ],
-              [
-                "Rank the useful matches",
-                "Compare proximity, price, available stock and supplier reliability.",
-              ],
-              [
-                "Keep the impact ledger",
-                "Turn account activity into understandable savings and trip estimates.",
-              ],
-            ].map((x, i) => (
-              <li key={x[0]}>
-                <span>0{i + 1}</span>
-                <div>
-                  <b>{x[0]}</b>
-                  <p>{x[1]}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
         <section className="impact-section" id="impact">
           <div className="impact-word">
             LESS
@@ -870,11 +851,10 @@ function Landing({ market, openAuth }) {
           <div>
             <Leaf />
             <h2>
-              Circular economy becomes useful when it fits the purchasing day.
+              See how much material your business has reused.
             </h2>
             <p>
-              No separate sustainability workflow. The impact follows the
-              transaction: supply reused instead of thrown away.
+              Completed orders measured in kilograms count towards your reuse total. Other units are reported separately.
             </p>
           </div>
         </section>
