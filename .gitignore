@@ -12,3 +12,6 @@ serviceAccountKey*.json
 .vercel
 .env
 .env.*
+.vercel
+.env*
+supabase/.temp/

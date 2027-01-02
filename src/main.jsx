@@ -1,3 +1,4 @@
+import {url as authUrl,publishableKey} from "../supabase/public.js";
 import BuyerDetails from "./buyer-details";
 import "@fontsource/manrope/400.css";
 import "@fontsource/manrope/600.css";
@@ -184,25 +185,35 @@ function useMarketplace() {
 
 function RecoverPassword({done}) {
   const [message,setMessage]=useState("");
+  const [saving,setSaving]=useState(false);
   return <main className="auth-overlay">
     <form className="auth-card manual-auth-form" onSubmit={async event=>{
       event.preventDefault();
       const password=new FormData(event.currentTarget).get("password");
+      if(password!==new FormData(event.currentTarget).get("confirm"))return setMessage("Passwords do not match.");
+      setSaving(true);
       const {error}=await client.auth.updateUser({password});
+      setSaving(false);
       if(error)setMessage(error.message);
       else done();
     }}>
       <h1>Choose a new password</h1>
       <Field label="New password"><input required name="password" autoComplete="new-password" minLength={8} type="password" /></Field>
+      <Field label="Confirm new password"><input required name="confirm" autoComplete="new-password" minLength={8} type="password" /></Field>
       <p role="alert">{message}</p>
-      <button className="button ink">Save password</button>
+      <button className="button ink" disabled={saving}>{saving?"Saving…":"Save password"}</button>
     </form>
   </main>
 }
 
 function App() {
-  const [recovery,setRecovery]=useState(()=>location.hash.includes("type=recovery"));
+  const [recovery,setRecovery]=useState(false);
   useEffect(()=>{
+    const params=new URLSearchParams(location.hash.slice(1));
+    if(params.has("error")||new URLSearchParams(location.search).has("error")){
+      history.replaceState(null,"",location.pathname);
+      ping("Sign-in link expired or cancelled. Please try again.");
+    }
     const {data}=client.auth.onAuthStateChange(event=>{
       if(event==="PASSWORD_RECOVERY")setRecovery(true);
     });
@@ -389,6 +400,27 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [close]);
+  const [googleEnabled,setGoogleEnabled]=useState(false);
+  const [sending,setSending]=useState(false);
+  const [notice,setNotice]=useState("");
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch(authUrl+"/auth/v1/settings",{headers:{apikey:publishableKey},signal:controller.signal})
+      .then(r=>r.json()).then(settings=>setGoogleEnabled(settings.external?.google===true)).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
+  async function resetPassword(){
+    setError(""); setNotice("");
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))return setError("Enter a valid email address first.");
+    setSending(true);
+    try{
+      const {error}=await client.auth.resetPasswordForEmail(email.trim(),{redirectTo:location.origin});
+      if(error)throw error;
+      setNotice("If this account can receive email, check your inbox and spam folder for a reset link.");
+    }catch(e){
+      setError(e.status===429?"Please wait before requesting another link.":"Could not send a reset email. Please contact support.");
+    }finally{setSending(false)}
+  }
   const isSignup = mode === "signup";
   const [method, setMethod] = useState("manual"),
     [email, setEmail] = useState(""),
@@ -397,6 +429,7 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
     [error, setError] = useState("");
   useEffect(() => {
     setError("");
+    setNotice("");
     setPassword("");
     setConfirmPassword("");
   }, [mode, method]);
@@ -456,7 +489,7 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
             : "Use your Sisaniaga email to open the command centre."}
         </p>
         <div
-          hidden={import.meta.env.VITE_GOOGLE_LOGIN !== "true"} style={import.meta.env.VITE_GOOGLE_LOGIN !== "true"?{display:"none"}:{}} className="auth-methods"
+          hidden={!googleEnabled} style={googleEnabled?undefined:{display:"none"}} className="auth-methods"
           role="tablist"
           aria-label="Sign-in method"
         >
@@ -510,11 +543,8 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
                 placeholder="At least 6 characters"
               />
             </Field>
-            {!isSignup && <button type="button" className="text-link" onClick={async()=>{
-              if(!email.trim())return setError("Enter your email first.");
-              const {error}=await client.auth.resetPasswordForEmail(email.trim(),{redirectTo:location.origin});
-              setError(error?error.message:"If this email is registered, check your inbox for a reset link.");
-            }}>Forgot password?</button>}
+            {!isSignup && <button type="button" className="text-link" disabled={sending||busy} onClick={resetPassword}>{sending?"Sending…":"Forgot password?"}</button>}
+            {!isSignup && notice && <p role="status">{notice}</p>}
             {isSignup && (
               <Field label="Confirm password">
                 <input

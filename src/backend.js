@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
-export const url = "https://tfpovaymjiopqxgwibck.supabase.co";
-export const client = createClient(url,"sb_publishable_6DR-ms2dYTiXaQsfv3t8EA_5ZqITcUC");
+import {url,publishableKey} from "../supabase/public.js";
+export {url};
+export const client = createClient(url,publishableKey);
 export const auth = { currentUser:null }, db = client;
 export function onAuthStateChanged(_,callback){
  let previous;

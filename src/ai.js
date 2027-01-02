@@ -1,6 +1,7 @@
-import {invoke} from "./backend";
+import {client} from "./backend";
 const jsonFrom = (text) => {
   const block = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] || text;
+  if(block.trim().startsWith("["))return {recommendations:JSON.parse(block)};
   const start = block.indexOf("{");
   const end = block.lastIndexOf("}");
   if (start < 0 || end < start)
@@ -23,7 +24,16 @@ const filePart = (file) =>
   });
 
 async function ask(prompt, image) {
-  const {text}=await invoke("ai",{prompt,image:image?await filePart(image):null});
+  const token=(await client.auth.getSession()).data.session?.access_token;
+  if(!token)throw Error("Please sign in.");
+  if(image?.size>3150000)throw Error("Choose an image smaller than 3 MB.");
+  const response=await fetch("/api/gemini",{
+    method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+    body:JSON.stringify({prompt,image:image?await filePart(image):null}),
+    signal:AbortSignal.timeout(42000)
+  });
+  const {text,error}=await response.json();
+  if(!response.ok)throw Error(error||"AI unavailable.");
   return jsonFrom(text);
 }
 

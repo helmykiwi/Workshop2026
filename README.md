@@ -11,9 +11,9 @@ Apply supabase/migrations in order and provision the photo bucket with supabase/
 
 sisa_records stores one JSONB payload per kind and ID. RLS filters reads. The sisa_write RPC controls mutations and locks stock rows during reservations, changes and cancellations. Legacy IDs reside in server-controlled app metadata. New accounts use their Auth UUID. Clients refresh after writes, on tab activation and every 30 seconds while visible.
 
-Configure GEMINI_API_KEY in Edge Function secrets and optionally GEMINI_MODEL. Never put private credentials in VITE variables. AI accepts up to 20 requests per account per UTC day.
+Configure GEMINI_API_KEY as a sensitive Vercel production variable. The /api/gemini function checks the caller through Supabase before invoking Gemini. Never put private credentials in VITE variables. AI accepts up to 20 requests per account per UTC day.
 
 ## Hosting
-Use the Vite preset with dist as output. Set the Supabase Auth site URL and allowed redirects to the permanent HTTPS origin before testing confirmation and password recovery. Configure SMTP for real user email delivery. Set VITE_GOOGLE_LOGIN=true only after enabling the Google provider and configuring its callback in Google Cloud.
+Use the Vite preset with dist as output. Set the Supabase Auth site URL and allowed redirects to the permanent HTTPS origin before testing confirmation and password recovery. Configure SMTP for real user email delivery. The login dialog reads the Google provider status from Supabase Auth. Configure the OAuth callback in Google Cloud before enabling the provider.
 
 The import was a snapshot. Reconcile any later changes before closing the previous service. Do not enable both storefronts for live orders at the same time.
