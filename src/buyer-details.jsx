@@ -1,5 +1,5 @@
 import React,{useState} from "react";
-import {auth} from "./firebase";
+import {invoke} from "./backend";
 export default function BuyerDetails({order}) {
  const [open,setOpen]=useState(false),[data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
  async function show(){
@@ -7,12 +7,7 @@ export default function BuyerDetails({order}) {
   if(data)return;
   setBusy(true);setError("");
   try{
-   if(!auth.currentUser)throw Error("Sign in to view buyer details.");
-   const response=await fetch("https://tfpovaymjiopqxgwibck.supabase.co/functions/v1/order-buyer-details",{
-    method:"POST",headers:{Authorization:"Bearer "+await auth.currentUser.getIdToken(),"Content-Type":"application/json"},
-    body:JSON.stringify({orderId:order.id}),signal:AbortSignal.timeout(30000)});
-   const result=await response.json();if(!response.ok)throw Error(result.error||"Buyer details unavailable.");
-   setData(result);
+   setData(await invoke("buyer",{orderId:order.id}));
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
  return <div className="buyer-contact">

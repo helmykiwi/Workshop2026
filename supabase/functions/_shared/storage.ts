@@ -1,4 +1,4 @@
-import { Failure } from "./firebase.ts";
+class Failure extends Error {constructor(public status:number,message:string){super(message)}}
 export const BUCKET = "sisaniaga-photos";
 export function storageBase() {
   const url = Deno.env.get("SUPABASE_URL");

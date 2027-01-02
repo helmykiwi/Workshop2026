@@ -1,20 +1,17 @@
 import React, {useEffect, useState} from "react";
-import {collection,onSnapshot,doc,updateDoc,deleteDoc,addDoc,serverTimestamp,setDoc} from "firebase/firestore";
-import {deleteFirebaseUser} from "./admin-api";
-import {db,app} from "./firebase";
-import {initializeApp,deleteApp} from "firebase/app";
-import {getAuth,createUserWithEmailAndPassword} from "firebase/auth";
-
+import {collection,onSnapshot,doc,updateDoc,deleteDoc,addDoc,serverTimestamp,setDoc} from "./backend";
+import {deleteAccount} from "./admin-api";
+import {db,invoke,invalidate} from "./backend";
 export default function AdminConsole({user,categories,ping}) {
  const [tab,setTab]=useState("Users"),[records,setRecords]=useState({users:[],listings:[],groupBuys:[]}),[q,setQ]=useState(""),[role,setRole]=useState(""),[status,setStatus]=useState(""),[edit,setEdit]=useState(null),[busy,setBusy]=useState(false);
  useEffect(()=>{const stops=Object.keys(records).map(name=>onSnapshot(collection(db,name),s=>setRecords(r=>({...r,[name]:s.docs.map(d=>({...d.data(),id:d.id}))})),()=>ping("Unable to load "+name)));return()=>stops.forEach(s=>s())},[]);
  const run=async(fn)=>{setBusy(true);try{await fn();setEdit(null);ping("Saved.")}catch(e){ping(e.message||"Unable to save.")}finally{setBusy(false)}};
  const source=tab==="Users"?"users":tab==="Listings"?"listings":"groupBuys";
  const list=(tab==="Categories"?categories:records[source]).filter(r=>JSON.stringify([r.name,r.businessName,r.email,r.item,r.category]).toLowerCase().includes(q.toLowerCase())&&(!role||(r.role||"user")===role)&&(!status||(r.status||"active")===status));
- const remove=r=>{if(tab==="Categories" && [...records.listings].some(l=>l.category===r.name))return ping("Category is in use. Edit active to false instead.");if(!confirm("Delete "+(r.businessName||r.name||r.item)+"? "+(tab==="Users"?"This permanently deletes the Firebase login, user profile, owned photos, listings and group buys. Order history is retained.":"This cannot be undone.")))return;run(()=>tab==="Users"?deleteFirebaseUser(r.id):deleteDoc(doc(db,tab==="Categories"?"categories":source,r.id)))};
+ const remove=r=>{if(tab==="Categories" && [...records.listings].some(l=>l.category===r.name))return ping("Category is in use. Edit active to false instead.");if(!confirm("Delete "+(r.businessName||r.name||r.item)+"? "+(tab==="Users"?"This permanently deletes the Supabase login, user profile, owned photos, listings and group buys. Order history is retained.":"This cannot be undone.")))return;run(()=>tab==="Users"?deleteAccount(r.id):deleteDoc(doc(db,tab==="Categories"?"categories":source,r.id)))};
  const begin=r=>setEdit({...r,type:tab});
  const fields=edit?.newUser?["name","businessName","email","password"]:edit?.type==="Users"?["name","businessName","phone"]:edit?.type==="Listings"?(edit.newListing?["name","category","condition","price","quantity","unit","location","sellerId","business"]:["name","category","condition","price","quantity"]):edit?.type==="Group buys"?["item","quantity","unit","deadline","status"]:["name","active"];
- const save=e=>{e.preventDefault();if(edit.newUser){return run(async()=>{const secondary=initializeApp(app.options,"create-user-"+Date.now());let credential;try{credential=await createUserWithEmailAndPassword(getAuth(secondary),edit.email,edit.password);await setDoc(doc(db,"users",credential.user.uid),{name:edit.name.trim(),businessName:edit.businessName.trim(),email:edit.email.trim(),role:"user",status:"active",onboarded:true,region:"Selangor",category:"Other",phone:"",lookingFor:"",photoURL:"",createdAt:serverTimestamp()})}catch(e){if(credential)await credential.user.delete();throw e}finally{await deleteApp(secondary)}})}const data=Object.fromEntries(fields.map(k=>[k,["price","quantity"].includes(k)?Number(edit[k]):k==="active"?edit[k]==="true"||edit[k]===true:String(edit[k]||"").trim()]));
+ const save=e=>{e.preventDefault();if(edit.newUser){return run(async()=>{await invoke("create",{email:edit.email,password:edit.password,name:edit.name,businessName:edit.businessName});invalidate("users")})}const data=Object.fromEntries(fields.map(k=>[k,["price","quantity"].includes(k)?Number(edit[k]):k==="active"?edit[k]==="true"||edit[k]===true:String(edit[k]||"").trim()]));
  if(("name" in data&&!data.name)||("item" in data&&!data.item)||("price" in data&&(!Number.isFinite(data.price)||data.price<0))||("quantity" in data&&(!Number.isFinite(data.quantity)||data.quantity<=0)))return ping("Check the required values.");
  if(edit.type==="Listings"){if(edit.newListing){if(!records.users.some(u=>u.id===data.sellerId&&(u.role||"user")==="user"&&(u.status||"active")==="active"))return ping("Choose an active seller account.");return run(()=>addDoc(collection(db,"listings"),{...data,remainingQuantity:data.quantity,status:"available",createdAt:serverTimestamp(),imageURL:""}))}const original=records.listings.find(l=>l.id===edit.id);data.remainingQuantity=original.remainingQuantity+(data.quantity-original.quantity);if(data.remainingQuantity<0)return ping("Quantity cannot be lower than existing reservations.");}
  run(()=>edit.id?updateDoc(doc(db,tab==="Categories"?"categories":source,edit.id),data):addDoc(collection(db,tab==="Categories"?"categories":"groupBuys"),tab==="Categories"?{...data,priceModel:false}:{...data,ownerId:user.uid,ownerName:"Admin",region:"",memberIds:[user.uid],createdAt:serverTimestamp()}))};
@@ -36,6 +33,6 @@ export default function AdminConsole({user,categories,ping}) {
  {tab==="Users"&&<><button disabled={busy} onClick={()=>run(()=>updateDoc(doc(db,"users",r.id),{role:r.role==="admin"?"user":"admin",updatedAt:serverTimestamp()}))}>{r.role==="admin"?"Remove admin":"Make admin"}</button>{" "}</>}
  <button className="text-danger" disabled={busy} onClick={()=>remove(r)}>Delete</button></>}
  </div></td></tr>)}</tbody></table></div>
- {tab==="Users"&&<p>Delete permanently removes the Firebase login and profile, along with owned photos, listings and group buys. Transaction history is retained. Use Create user to add accounts and assign their role here.</p>}
+ {tab==="Users"&&<p>Delete permanently removes the Supabase login and profile, along with owned photos, listings and group buys. Transaction history is retained. Use Create user to add accounts and assign their role here.</p>}
  </main>
 }

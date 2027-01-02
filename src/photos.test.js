@@ -1,14 +1,14 @@
 import {afterEach,expect,it,vi} from "vitest";
 import {uploadPhoto} from "./photos";
 const {auth}=vi.hoisted(()=>({auth:{currentUser:{getIdToken:vi.fn(async()=>"test-token")}}}));
-vi.mock("./firebase",()=>({auth}));
+vi.mock("./backend",()=>({auth}));
 afterEach(()=>vi.unstubAllGlobals());
-it("uploads a photo using Firebase login and returns its public URL",async()=>{
+it("uploads a photo using Supabase login and returns its public URL",async()=>{
  const fetcher=vi.fn(async()=>Response.json({url:"https://example.test/photo.png"}));vi.stubGlobal("fetch",fetcher);
  const file=new File(["test"],"test.png",{type:"image/png"});
  expect(await uploadPhoto(file,"profilePhotos")).toBe("https://example.test/photo.png");
  const [url,request]=fetcher.mock.calls[0];
- expect(url).toContain("/functions/v1/upload-photo");
+ expect(url).toContain("/functions/v1/sisa-api");
  expect(request.headers.Authorization).toBe("Bearer test-token");
  expect(request.body.get("kind")).toBe("profilePhotos");
  expect(request.body.get("file").name).toBe("test.png");

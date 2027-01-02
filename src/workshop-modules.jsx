@@ -11,8 +11,8 @@ import {
   setDoc,
   updateDoc,
   where,
-} from "firebase/firestore";
-import { db } from "./firebase";
+} from "./backend";
+import { db } from "./backend";
 import { changeOrder, summarizeReport } from "./workshop-data";
 import { recommendBuyers } from "./ai";
 

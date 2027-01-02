@@ -14,20 +14,20 @@ import {
   doc,
   onSnapshot,
   query,
-  runTransaction,
+  write,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
-} from "firebase/firestore";
+} from "./backend";
 import {
   createUserWithEmailAndPassword,
-  GoogleAuthProvider,
+  client,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  signInWithPopup,
+
   signOut,
-} from "firebase/auth";
+} from "./backend";
 import { uploadPhoto } from "./photos";
 import {
   ArrowRight,
@@ -58,13 +58,13 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { auth, db } from "./firebase";
+import { auth, db } from "./backend";
 import { analyseSearchImage, recommendSupplies, suggestListingPrice } from "./ai";
 import { CONDITIONS } from "./pricing";
 import "./styles.css";
 import { OrderDesk, Connections, Reports, BuyerPreferences, BuyerMatches } from "./workshop-modules";
 
-// Used until an admin adds categories in Firestore (Admin > Categories).
+// Used until an admin adds categories in Supabase (Admin > Categories).
 const defaultCats = [
   "Food surplus",
   "Raw material",
@@ -182,7 +182,32 @@ function useMarketplace() {
   };
 }
 
+function RecoverPassword({done}) {
+  const [message,setMessage]=useState("");
+  return <main className="auth-overlay">
+    <form className="auth-card manual-auth-form" onSubmit={async event=>{
+      event.preventDefault();
+      const password=new FormData(event.currentTarget).get("password");
+      const {error}=await client.auth.updateUser({password});
+      if(error)setMessage(error.message);
+      else done();
+    }}>
+      <h1>Choose a new password</h1>
+      <Field label="New password"><input required name="password" autoComplete="new-password" minLength={8} type="password" /></Field>
+      <p role="alert">{message}</p>
+      <button className="button ink">Save password</button>
+    </form>
+  </main>
+}
+
 function App() {
+  const [recovery,setRecovery]=useState(()=>location.hash.includes("type=recovery"));
+  useEffect(()=>{
+    const {data}=client.auth.onAuthStateChange(event=>{
+      if(event==="PASSWORD_RECOVERY")setRecovery(true);
+    });
+    return ()=>data.subscription.unsubscribe();
+  },[]);
   const [user, setUser] = useState(),
     [profile, setProfile] = useState(),
     [profileError, setProfileError] = useState(false),
@@ -230,6 +255,7 @@ function App() {
           ...snapshot.data(),
         };
         next.region = normalizeRegion(next.region);
+        setProfileError(false);
         setProfile(next);
         setNeedsOnboarding(!next.onboarded && !["deactivated","deleted"].includes(next.status));
       }, () => setProfileError(true));
@@ -242,7 +268,7 @@ function App() {
   async function login() {
     setBusy(true);
     try {
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      const {error}=await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin}}); if(error)throw error;
       setAuthOpen(false);
     } catch (e) {
       if (e.code !== "auth/popup-closed-by-user")
@@ -272,9 +298,9 @@ function App() {
         return "Use a password with at least 6 characters.";
       }
       if (error.code === "auth/operation-not-allowed") {
-        return "Email sign-up is not enabled yet. Please use Google for now.";
+        return "Email sign-up is not enabled yet. Please contact support.";
       }
-      return "We could not continue with that email. Please try again.";
+      return error.message || "Please try again.";
     } finally {
       setBusy(false);
     }
@@ -303,6 +329,7 @@ function App() {
       throw Error("profile-save-failed");
     }
   }
+  if(recovery && user)return <RecoverPassword done={()=>{setRecovery(false);ping("Password updated.")}} />;
   return (
     <CategoriesContext.Provider value={catNames}>
       {toast && <Toast text={toast} />}{" "}
@@ -363,7 +390,7 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [close]);
   const isSignup = mode === "signup";
-  const [method, setMethod] = useState("google"),
+  const [method, setMethod] = useState("manual"),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [confirmPassword, setConfirmPassword] = useState(""),
@@ -425,11 +452,11 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
         </h1>
         <p>
           {isSignup
-            ? "Choose Google or email, then tell the network what your business needs."
-            : "Use Google or your Sisaniaga email to open the command centre."}
+            ? "Create your account, then tell the network what your business needs."
+            : "Use your Sisaniaga email to open the command centre."}
         </p>
         <div
-          className="auth-methods"
+          hidden={import.meta.env.VITE_GOOGLE_LOGIN !== "true"} style={import.meta.env.VITE_GOOGLE_LOGIN !== "true"?{display:"none"}:{}} className="auth-methods"
           role="tablist"
           aria-label="Sign-in method"
         >
@@ -483,6 +510,11 @@ function AuthModal({ mode, setMode, googleLogin, emailAuth, busy, close }) {
                 placeholder="At least 6 characters"
               />
             </Field>
+            {!isSignup && <button type="button" className="text-link" onClick={async()=>{
+              if(!email.trim())return setError("Enter your email first.");
+              const {error}=await client.auth.resetPasswordForEmail(email.trim(),{redirectTo:location.origin});
+              setError(error?error.message:"If this email is registered, check your inbox for a reset link.");
+            }}>Forgot password?</button>}
             {isSignup && (
               <Field label="Confirm password">
                 <input
@@ -2052,53 +2084,12 @@ function Reserve({ item, user, profile, ping, close }) {
       return ping("You cannot reserve your own listing.");
     setSaving(true);
     try {
-      await runTransaction(db, async (t) => {
-        const ref = doc(db, "listings", item.id),
-          s = await t.get(ref);
-        if (!s.exists() || s.data().status !== "available")
-          throw Error("unavailable");
-        const live = s.data();
-        if (["price", "unit", "name", "sellerId", "condition", "location", "category"].some(key => live[key] !== item[key]))
-          throw Error("changed");
-        if (live.sellerId === user.uid) throw Error("owner");
-        const liveAvailable = Number(
-          live.remainingQuantity ?? live.quantity ?? 0,
-        );
-        if (
-          !Number.isFinite(+quantity) ||
-          +quantity < 1 ||
-          +quantity > liveAvailable
-        )
-          throw Error("quantity");
-        const remainingQuantity = liveAvailable - +quantity;
-        const orderRef = doc(collection(db, "orders"));
-        // Rules only allow a stock drop that names this new order.
-        t.update(ref, {
-          remainingQuantity,
-          status: remainingQuantity ? "available" : "sold",
-          lastOrderId: orderRef.id,
-        });
-        t.set(orderRef, {
-          listingId: item.id,
-          itemName: live.name,
-          buyerId: user.uid,
-          buyerName: profile.name,
-          sellerId: live.sellerId,
-          sellerName: live.business,
-          quantity: +quantity,
-          unit: live.unit,
-          category: live.category || "",
-          unitPrice: +live.price || 0,
-          total: (+live.price || 0) * +quantity,
-          status: "confirmed",
-          createdAt: serverTimestamp(),
-        });
-      });
+      await write(doc(collection(db,"orders")), "reserve", {listingId:item.id,quantity:+quantity,expected:item});
       ping(`${quantity} ${item.unit} reserved and added to Orders.`);
       close();
     } catch (e) {
       ping(
-        e.message === "changed" ? "Listing changed. Reopen it to review the latest price and details." : e.message === "unavailable"
+        e.message === "Stock changed" ? "Listing changed. Reopen it to review the latest price and details." : e.message === "unavailable"
           ? "This listing is no longer available."
           : e.message === "owner"
             ? "You cannot reserve your own listing."

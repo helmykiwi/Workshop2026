@@ -1,5 +1,5 @@
-import {auth} from "./firebase";
-const endpoint="https://tfpovaymjiopqxgwibck.supabase.co/functions/v1/upload-photo";
+import {auth} from "./backend";
+const endpoint="https://tfpovaymjiopqxgwibck.supabase.co/functions/v1/sisa-api";
 export async function uploadPhoto(file,kind) {
  if(!auth.currentUser)throw Error("Sign in to upload a photo.");
  if(!["profilePhotos","listingPhotos"].includes(kind))throw Error("Invalid photo type.");

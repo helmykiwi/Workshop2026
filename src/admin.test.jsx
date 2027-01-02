@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { Exchange, Workspace } from "./main";
 
-vi.mock("./firebase", () => ({}));
+vi.mock("./backend", () => ({}));
 vi.mock("./ai", () => ({}));
 
 const user = { uid: "member" };

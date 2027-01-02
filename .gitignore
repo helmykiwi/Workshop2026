@@ -8,3 +8,7 @@ firebase-debug.log
 # Firebase service account keys: full admin access, never commit
 *service-account*.json
 serviceAccountKey*.json
+
+.vercel
+.env
+.env.*
